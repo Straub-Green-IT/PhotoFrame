@@ -447,6 +447,7 @@ class _PreparedOnlySettings extends AppSettingsController {
   Future<AppSettings> build() async => const AppSettings(
         transition: SlideshowTransition.fade,
         intervalSeconds: 1,
+        smallPhotoPreparation: true,
       );
 }
 
@@ -458,6 +459,7 @@ class _TwoPhotoSelection extends AppSettingsController {
         transition: SlideshowTransition.fade,
         intervalSeconds: 1,
         selectionCount: 2,
+        smallPhotoPreparation: true,
       );
 }
 

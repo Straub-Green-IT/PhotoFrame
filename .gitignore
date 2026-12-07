@@ -48,3 +48,6 @@ relay_server/data/
 .DS_Store
 Thumbs.db
 .claude/
+
+# fastlane writes this on every run
+mobile_app/android/fastlane/report.xml

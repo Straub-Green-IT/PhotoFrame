@@ -3,18 +3,19 @@ import 'package:mobile_app/features/settings/domain/app_settings.dart';
 
 void main() {
   group('AppSettings.smallPhotoPreparation', () {
-    test('defaults to true', () {
-      expect(const AppSettings().smallPhotoPreparation, isTrue);
-      expect(const AppSettings().preparationEnabled, isTrue);
+    test('defaults to false', () {
+      expect(const AppSettings().smallPhotoPreparation, isFalse);
+      expect(const AppSettings().preparationEnabled, isFalse);
     });
 
-    test('defaults to true when the key is missing from stored JSON', () {
+    test('defaults to false when the key is missing from stored JSON', () {
       final settings = AppSettings.fromJson(const <String, dynamic>{});
-      expect(settings.smallPhotoPreparation, isTrue);
+      expect(settings.smallPhotoPreparation, isFalse);
     });
 
-    test('survives a JSON round trip with the default true', () {
-      final json = const AppSettings().toJson();
+    test('survives a JSON round trip when switched on', () {
+      final json =
+          const AppSettings().copyWith(smallPhotoPreparation: true).toJson();
       expect(json['smallPhotoPreparation'], isTrue);
       final restored = AppSettings.fromJson(json);
       expect(restored.smallPhotoPreparation, isTrue);
@@ -34,7 +35,11 @@ void main() {
       final off = const AppSettings().copyWith(smallPhotoPreparation: false);
       expect(off.onlyPreparedPhotos, isTrue);
       expect(off.onlyPreparedRuleActive, isFalse);
-      expect(const AppSettings().onlyPreparedRuleActive, isTrue);
+      expect(
+          const AppSettings()
+              .copyWith(smallPhotoPreparation: true)
+              .onlyPreparedRuleActive,
+          isTrue);
       expect(off.toJson()['onlyPreparedPhotos'], isTrue);
     });
   });

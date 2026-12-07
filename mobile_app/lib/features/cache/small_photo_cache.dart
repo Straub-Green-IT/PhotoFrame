@@ -985,7 +985,7 @@ final Provider<Future<bool> Function()> isChargingProvider =
 
 class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
   /// Default batch size; the real value comes from the settings.
-  static const defaultBatchSize = 5;
+  static const defaultBatchSize = 3;
 
   /// A photo whose download failed is left alone for this long before it is
   /// tried again. Scaling failures are not retried at all.

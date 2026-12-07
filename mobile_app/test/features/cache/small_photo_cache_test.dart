@@ -247,8 +247,8 @@ void main() {
     expect(await dir.exists(), isFalse);
   });
 
-  test('batch size defaults to 5 and survives a JSON round trip', () {
-    expect(const AppSettings().smallPhotoBatchSize, 5);
+  test('batch size defaults to 3 and survives a JSON round trip', () {
+    expect(const AppSettings().smallPhotoBatchSize, 3);
     final back = AppSettings.fromJson(
         const AppSettings().copyWith(smallPhotoBatchSize: 12).toJson());
     expect(back.smallPhotoBatchSize, 12);

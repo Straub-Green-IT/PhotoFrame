@@ -51,9 +51,9 @@ class _RawAllowedSettings extends AppSettingsController {
 }
 
 /// Default settings: only prepared small copies are shown.
-class _DefaultSettings extends AppSettingsController {
+class _PreparationOnSettings extends AppSettingsController {
   @override
-  Future<AppSettings> build() async => const AppSettings();
+  Future<AppSettings> build() async => const AppSettings(smallPhotoPreparation: true);
 }
 
 void main() {
@@ -106,7 +106,7 @@ void main() {
   });
 
   testWidgets(
-      'by default a photo without a small copy is skipped, not shown raw',
+      'with preparation on a photo without a small copy is skipped, not shown raw',
       (tester) async {
     final junk = await tester.runAsync(() async {
       final dir = await Directory.systemTemp.createTemp('slide_renderer_test_');
@@ -120,7 +120,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         smallPhotoCacheProvider.overrideWithValue(_NoSmallCopies()),
-        settingsProvider.overrideWith(_DefaultSettings.new),
+        settingsProvider.overrideWith(_PreparationOnSettings.new),
       ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,

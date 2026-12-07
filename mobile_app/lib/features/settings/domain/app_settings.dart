@@ -53,7 +53,7 @@ class AppSettings {
     this.dimStartMinutes = 22 * 60,
     this.dimEndMinutes = 6 * 60,
     this.onlyPreparedPhotos = true,
-    this.smallPhotoPreparation = true,
+    this.smallPhotoPreparation = false,
     // Cache
     this.cacheLimitBytes = 500 * 1024 * 1024,
     // Working-set pool
@@ -61,7 +61,7 @@ class AppSettings {
     this.poolRefillIntervalHours = 3,
     this.indexRefreshHours = 48,
     this.selectionCount = 1000,
-    this.smallPhotoBatchSize = 5,
+    this.smallPhotoBatchSize = 3,
     this.smallPhotoOnlyWhileCharging = false,
     this.poolNewImageQuota = 0.2,
     this.rotationSwapPercent = 5,
@@ -499,13 +499,13 @@ class AppSettings {
       dimStartMinutes: json['dimStartMinutes'] as int? ?? 22 * 60,
       dimEndMinutes: json['dimEndMinutes'] as int? ?? 6 * 60,
       onlyPreparedPhotos: json['onlyPreparedPhotos'] as bool? ?? true,
-      smallPhotoPreparation: json['smallPhotoPreparation'] as bool? ?? true,
+      smallPhotoPreparation: json['smallPhotoPreparation'] as bool? ?? false,
       cacheLimitBytes: json['cacheLimitBytes'] as int? ?? 500 * 1024 * 1024,
       poolTargetSize: json['poolTargetSize'] as int? ?? 1000,
       poolRefillIntervalHours: json['poolRefillIntervalHours'] as int? ?? 3,
       indexRefreshHours: json['indexRefreshHours'] as int? ?? 48,
       selectionCount: json['selectionCount'] as int? ?? 1000,
-      smallPhotoBatchSize: json['smallPhotoBatchSize'] as int? ?? 5,
+      smallPhotoBatchSize: json['smallPhotoBatchSize'] as int? ?? 3,
       smallPhotoOnlyWhileCharging:
           json['smallPhotoOnlyWhileCharging'] as bool? ?? false,
       poolNewImageQuota: (json['poolNewImageQuota'] as num?)?.toDouble() ?? 0.2,

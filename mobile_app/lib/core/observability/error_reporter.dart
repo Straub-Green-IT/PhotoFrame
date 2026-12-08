@@ -264,6 +264,9 @@ void configureErrorReporting(SentryFlutterOptions options) {
   options.tracesSampleRate = 0;
   options.enableAutoPerformanceTracing = false;
   options.beforeSend = redactSentryEvent;
+  // Native crashes bypass beforeSend, so an opted-out user gets no native SDK.
+  // A change of the switch applies after a restart.
+  options.autoInitializeNativeSdk = isErrorReportingEnabled;
 }
 
 /// Exception types and message fragments of errors that occur in normal use

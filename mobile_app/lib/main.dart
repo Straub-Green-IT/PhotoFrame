@@ -13,6 +13,8 @@ import 'features/settings/state/settings_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Slides rarely repeat soon; the 100 MB default is too much for weak frames.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20;
 
   // Debug trace: trims the trace file in the background. Not awaited, so it
   // never delays runApp. Does nothing in release builds.

@@ -68,6 +68,19 @@ final Provider<Future<void> Function()> networkCacheCleanerProvider =
       ),
 );
 
+/// Keeps the raw downloads of a running slideshow within the cache limit
+/// (preparation off).
+final Provider<Future<void> Function(int maxBytes)> rawCacheTrimmerProvider =
+    Provider<Future<void> Function(int maxBytes)>(
+  (ref) => (maxBytes) => clearNetworkCache(
+        maxBytes: maxBytes,
+        keepRecent: const Duration(minutes: 2),
+      ),
+);
+
+/// Originals are large, so only a few are downloaded ahead.
+const int rawAheadCount = 3;
+
 /// Downloaded photos of network sources live in the temp directory (see
 /// `fetchToCache` of the Nextcloud and SMB sources). Cleared on every
 /// (re)load so the cache never grows across sessions.
@@ -76,7 +89,10 @@ final Provider<Future<void> Function()> networkCacheCleanerProvider =
 /// is kept. Nothing is removed while the small-photo worker is running
 /// ([isWorkerRunning]). That flag only turns true after the first photo of a
 /// run is done, so a run that has just started is covered by [keepRecent] alone.
+///
+/// With [maxBytes] only the oldest files are removed, until the rest fits.
 Future<void> clearNetworkCache({
+  int? maxBytes,
   Directory? directory,
   bool Function()? isWorkerRunning,
   Duration keepRecent = const Duration(minutes: 10),
@@ -89,19 +105,29 @@ Future<void> clearNetworkCache({
     final dir = directory ?? Directory.systemTemp;
     if (!await dir.exists()) return;
     final now = DateTime.now();
+    final files = <(File, FileStat)>[];
+    var total = 0;
     await for (final entity in dir.list(followLinks: false)) {
       final name = entity.path.split(Platform.pathSeparator).last;
       if (entity is File &&
           (name.startsWith('nextcloud_') ||
               name.startsWith('smb_') ||
               name.startsWith('immich_'))) {
-        try {
-          final modified = (await entity.stat()).modified;
-          if (now.difference(modified) < keepRecent) continue;
-          await entity.delete();
-        } catch (e) {
-          debugPrint('Cache cleanup skipped $name: $e');
-        }
+        final stat = await entity.stat();
+        if (stat.type == FileSystemEntityType.notFound) continue;
+        files.add((entity, stat));
+        total += stat.size;
+      }
+    }
+    files.sort((x, y) => x.$2.modified.compareTo(y.$2.modified));
+    for (final (file, stat) in files) {
+      if (maxBytes != null && total <= maxBytes) break;
+      if (now.difference(stat.modified) < keepRecent) continue;
+      try {
+        await file.delete();
+        total -= stat.size;
+      } catch (e) {
+        debugPrint('Cache cleanup skipped a file: $e');
       }
     }
   } catch (e) {
@@ -287,7 +313,7 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     // Fullscreen: hide status and navigation bar while the slideshow runs.
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _refreshTimer = Timer.periodic(_refreshInterval, (_) {
-      unawaited(_backgroundRefresh());
+      unawaited(_onRetry());
       unawaited(_maybeDailySwap());
     });
   }
@@ -431,9 +457,12 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     for (final source in sources) {
       if (full()) break;
       if (settings.disabledSourceIds.contains(source.id)) continue;
+      final errorsBefore = errors.length;
       try {
         final run = crawl(source);
         await (timeout == null ? run : run.timeout(timeout));
+        // Error results do not throw, but the source is incomplete.
+        if (errors.length > errorsBefore) failedSourceIds?.add(source.id);
       } catch (e) {
         errors.add('${source.displayName}: $e');
         // Remembered so a failed or slow source does not wipe its photos from
@@ -568,7 +597,9 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
           },
         );
         if (!mounted || _engine != engine) return;
-        await persist(crawled);
+        await store.merge(crawled,
+            replacing: succeeded,
+            refreshedAt: succeeded.isEmpty ? null : DateTime.now());
         eligible = crawled;
       } else {
         final enabledIds = {for (final s in sources) s.id}
@@ -643,20 +674,22 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
   }
 
   /// Refreshes a running engine, or rebuilds a screen that shows the empty state
-  /// because no engine could be built. A failed load keeps its own retry button.
+  /// because no engine could be built, including after a failed load.
   Future<void> _onRetry() async {
     if (!mounted) return;
     if (_engine != null) {
       await _backgroundRefresh();
       return;
     }
-    if (_loadError != null) return;
     if (_loading) {
       // A load is still running; check again later.
       _scheduleRetry();
       return;
     }
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     await _buildEngine();
   }
 
@@ -678,7 +711,8 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     if (engine == null) return;
     final settings = ref.read(settingsProvider).value ?? const AppSettings();
     final upcoming = <(PhotoItem, PhotoSource)>[];
-    for (final entry in engine.upcomingEntries(maxAheadCount)) {
+    final ahead = settings.preparationEnabled ? maxAheadCount : rawAheadCount;
+    for (final entry in engine.upcomingEntries(ahead)) {
       final item = _itemsByKey['${entry.sourceId}::${entry.itemId}'];
       final source = item == null ? null : _sourcesById[item.sourceId];
       if (item == null || source == null) continue;
@@ -697,7 +731,11 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     AppSettings settings,
     int epoch,
   ) async {
-    if (!await _cacheBelowLimit(settings)) return;
+    if (settings.preparationEnabled) {
+      if (!await _cacheBelowLimit(settings)) return;
+    } else if (mounted) {
+      unawaited(ref.read(rawCacheTrimmerProvider)(settings.cacheLimitBytes));
+    }
     if (!mounted || epoch != _cacheEpoch) return;
     if (settings.preparationEnabled) {
       // Each `prioritize` call moves its photo to the front of the worker's
@@ -838,6 +876,10 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
         ));
         continue;
       }
+      if (!settings.preparationEnabled &&
+          _rawPrefetches.length >= rawAheadCount) {
+        continue;
+      }
       _replacementRequested.add(item.stableId);
       if (settings.preparationEnabled) {
         _prioritizeDownload(item, source, epoch);
@@ -935,7 +977,9 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     final file = result.valueOrNull;
     if (file == null || epoch != _cacheEpoch) return;
     if (await SmallPhotoCache.looksComplete(file, item.size,
-        downloadIsOriginal: true)) {
+        // Immich delivers a preview, smaller than the original.
+        downloadIsOriginal:
+            _sourcesById[item.sourceId]?.type != SourceType.immich)) {
       _onPhotoPrepared(item);
     }
   }
@@ -1647,7 +1691,9 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: IgnorePointer(
+                    // Keeps the per-frame repaint off the blurred photo below.
+                    child: RepaintBoundary(
+                        child: IgnorePointer(
                       child: TweenAnimationBuilder<double>(
                         key: ValueKey('progress-${item.sourceId}-${item.id}'),
                         tween: Tween(begin: 0, end: 1),
@@ -1659,7 +1705,7 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
                           color: Colors.white38,
                         ),
                       ),
-                    ),
+                    )),
                   ),
                 if (settings.showImageDetails && item != null)
                   PathOverlay(

@@ -195,11 +195,12 @@ class NextcloudPhotoSource implements PhotoSource, UploadablePhotoSource {
     // Self-hosted Nextcloud instances often use self-signed or otherwise
     // invalid certificates; the user explicitly chose to accept those.
     client.c.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () =>
-          HttpClient()
-            ..badCertificateCallback =
-                (cert, host, port) => isPrivateHost(host),
+      createHttpClient: () => HttpClient()
+        ..badCertificateCallback = (cert, host, port) => isPrivateHost(host),
     );
+    // Without them a half-open connection hangs every later refresh.
+    client.setConnectTimeout(8000);
+    client.setReceiveTimeout(60000);
     return client;
   }
 
@@ -424,8 +425,17 @@ class NextcloudPhotoSource implements PhotoSource, UploadablePhotoSource {
     }
   }
 
+  /// Downloads in progress, by item id: prefetch and display can ask at the
+  /// same time and must not write the same `.part` file.
+  final Map<String, Future<Result<File>>> _inFlight = {};
+
   @override
   Future<Result<File>> fetchToCache(PhotoItem item,
+          {CancellationToken? token}) =>
+      _inFlight[item.id] ??= _fetch(item, token: token)
+          .whenComplete(() => _inFlight.remove(item.id));
+
+  Future<Result<File>> _fetch(PhotoItem item,
       {CancellationToken? token}) async {
     // A source disposed by a settings change is an expected race, not a bug.
     if (_disposed) {
@@ -438,6 +448,12 @@ class NextcloudPhotoSource implements PhotoSource, UploadablePhotoSource {
       final localFile = File(
         '${dir.path}${Platform.pathSeparator}nextcloud_${id}_${item.id.replaceAll('/', '_')}',
       );
+      // Only complete downloads get the final name, so it is reused.
+      if (item.size > 0 &&
+          await localFile.exists() &&
+          await localFile.length() == item.size) {
+        return Result.ok(localFile);
+      }
       await localFile.parent.create(recursive: true);
       // Written to `.part` and renamed only when complete, so an aborted
       // download never leaves a truncated file under the final name.

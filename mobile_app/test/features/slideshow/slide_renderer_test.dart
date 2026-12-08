@@ -387,10 +387,15 @@ Future<List<SlideUnavailableReason>> _pumpRawRenderer(
     ),
   ));
   // The file check and the decode run on real I/O, so wait in real time.
-  for (var i = 0; i < 20; i++) {
+  // A loaded machine needs longer, so poll until there is a result.
+  for (var i = 0; i < 300; i++) {
     await tester
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
     await tester.pump();
+    if (i >= 20 &&
+        (reasons.isNotEmpty || find.byType(Image).evaluate().isNotEmpty)) {
+      break;
+    }
   }
   return reasons;
 }

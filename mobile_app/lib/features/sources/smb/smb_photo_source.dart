@@ -230,6 +230,12 @@ class SmbPhotoSource implements PhotoSource {
   /// same future instead of opening another transport.
   Future<Result<SmbConnect>>? _connecting;
 
+  /// A connection in use is not stale: without this a second caller would close
+  /// it under a long crawl or download.
+  void _markUsed(SmbConnect connect) {
+    if (identical(connect, _connect)) _connectedAt = _now();
+  }
+
   Future<Result<SmbConnect>> _ensureConnected(Duration timeout) {
     final existing = _connect;
     final fresh = _now().difference(_connectedAt) < _connectionMaxAge;
@@ -376,6 +382,7 @@ class SmbPhotoSource implements PhotoSource {
       final folder =
           await connect.file(_fullPath(relPath)).timeout(_stepTimeout);
       final children = await connect.listFiles(folder).timeout(_stepTimeout);
+      _markUsed(connect);
       return Result.ok(children);
     } on TimeoutException {
       _dropBrokenConnection(connect);
@@ -560,16 +567,21 @@ class SmbPhotoSource implements PhotoSource {
   /// the partial file is deleted.
   Future<Result<File>> _fetchAttempt(PhotoItem item,
       {CancellationToken? token}) async {
+    final dir = _cacheDirectory ?? Directory.systemTemp;
+    final localFile = File(
+      '${dir.path}${Platform.pathSeparator}smb_${id}_${item.id.replaceAll('/', '_')}',
+    );
+    // Only complete downloads get the final name, so it is reused (offline too).
+    if (item.size > 0 &&
+        await localFile.exists() &&
+        await localFile.length() == item.size) {
+      return Result.ok(localFile);
+    }
     final connectResult = await _ensureConnected(const Duration(seconds: 8));
     if (connectResult.isErr) {
       return Result.err(connectResult.failureOrNull!);
     }
     final connect = connectResult.valueOrNull!;
-
-    final dir = _cacheDirectory ?? Directory.systemTemp;
-    final localFile = File(
-      '${dir.path}${Platform.pathSeparator}smb_${id}_${item.id.replaceAll('/', '_')}',
-    );
     final partFile = File('${localFile.path}.part');
     IOSink? sink;
 
@@ -589,6 +601,7 @@ class SmbPhotoSource implements PhotoSource {
       await for (final chunk in stream.timeout(_stepTimeout)) {
         token?.throwIfCancelled();
         sink.add(chunk);
+        _markUsed(connect);
         written += chunk.length;
       }
       await sink.flush();

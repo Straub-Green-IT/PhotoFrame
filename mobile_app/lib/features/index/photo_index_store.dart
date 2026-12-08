@@ -101,11 +101,13 @@ class PhotoIndexStore {
 
   /// Replaces the saved photos of the sources in [replacing] with [fresh] and
   /// keeps everything else. The saved date is kept, so the refresh schedule is
-  /// unchanged, unless the index was empty before. Returns the merged index,
+  /// unchanged, unless the index was empty before or [refreshedAt] is given
+  /// (after a full refresh, so the next one is due an interval later). Returns the merged index,
   /// so callers do not have to load it again.
   Future<IndexSnapshot> merge(
     List<PhotoItem> fresh, {
     required Set<String> replacing,
+    DateTime? refreshedAt,
   }) {
     final run = _queue.then((_) async {
       final snapshot = await load();
@@ -115,8 +117,8 @@ class PhotoIndexStore {
         for (final i in fresh) '${i.sourceId}::${i.id}': i,
       };
       final items = merged.values.toList();
-      final savedAt =
-          snapshot.items.isEmpty ? DateTime.now() : snapshot.savedAt;
+      final savedAt = refreshedAt ??
+          (snapshot.items.isEmpty ? DateTime.now() : snapshot.savedAt);
       await save(items, savedAt: savedAt);
       return IndexSnapshot(items: items, savedAt: savedAt);
     });

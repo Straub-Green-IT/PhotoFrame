@@ -41,12 +41,17 @@ class SourceIndexer extends Notifier<Map<String, SourceIndexStatus>> {
 
     report(0);
     try {
-      final items = await crawlSource(source, onProgress: (n) => report(n));
+      Object? failure;
+      final items = await crawlSource(source,
+          onProgress: (n) => report(n), onError: (f) => failure = f);
       final store = ref.read(photoIndexStoreProvider);
       // Replace only this source's photos (serialized with other index jobs).
-      await store.merge(items, replacing: {source.id});
-      ref.read(sourceStatsProvider.notifier).record(source.id, items.length);
-      report(items.length, running: false);
+      // After an incomplete crawl the photos are only added.
+      await store.merge(items, replacing: {if (failure == null) source.id});
+      if (failure == null) {
+        ref.read(sourceStatsProvider.notifier).record(source.id, items.length);
+      }
+      report(items.length, error: failure?.toString(), running: false);
     } catch (e) {
       report(state[source.id]?.imageCount ?? 0, error: '$e', running: false);
     }
@@ -60,9 +65,12 @@ final NotifierProvider<SourceIndexer, Map<String, SourceIndexStatus>>
 );
 
 /// Crawls all folders of [source] (no time limit) and returns its photos.
+/// Sources report network errors as results, not exceptions: [onError] gets
+/// each one, and the list is then incomplete.
 Future<List<PhotoItem>> crawlSource(
   PhotoSource source, {
   void Function(int found)? onProgress,
+  void Function(Object failure)? onError,
 }) async {
   final seen = <String, PhotoItem>{};
   void collect(PhotoItem item) {
@@ -73,17 +81,29 @@ Future<List<PhotoItem>> crawlSource(
   const root = PhotoFolder(id: '', name: '', path: '');
   await for (final r in source.listImages(root, recursive: false)) {
     final item = r.valueOrNull;
-    if (item != null) collect(item);
+    if (item != null) {
+      collect(item);
+    } else {
+      onError?.call(r.failureOrNull!);
+    }
   }
   final folders = <PhotoFolder>[];
   await for (final f in source.listFolders()) {
     final folder = f.valueOrNull;
-    if (folder != null) folders.add(folder);
+    if (folder != null) {
+      folders.add(folder);
+    } else {
+      onError?.call(f.failureOrNull!);
+    }
   }
   for (final folder in folders) {
     await for (final r in source.listImages(folder)) {
       final item = r.valueOrNull;
-      if (item != null) collect(item);
+      if (item != null) {
+        collect(item);
+      } else {
+        onError?.call(r.failureOrNull!);
+      }
     }
   }
   return seen.values.toList(growable: false);

@@ -174,7 +174,8 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
     final complete = await SmallPhotoCache.looksComplete(
       file,
       widget.item.size,
-      downloadIsOriginal: true,
+      // Immich delivers a preview, smaller than the original.
+      downloadIsOriginal: widget.source.type != SourceType.immich,
     );
     if (!complete) {
       await cache.deleteIfTemp(file);
@@ -263,24 +264,24 @@ class _PhotoImage extends StatelessWidget {
     // the width; otherwise it would be enlarged (and blurred) when shown.
     final screen = MediaQuery.sizeOf(context);
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final portrait = _isPortrait(item);
     final l10n = AppLocalizations.of(context);
     final shown = file!;
-    final cacheWidth =
-        portrait ? null : (screen.width * devicePixelRatio).round();
-    final cacheHeight =
-        portrait ? (screen.height * devicePixelRatio).round() : null;
+    // Most sources do not report the photo size, so both sides are limited to
+    // the screen's long side.
+    final side = (screen.longestSide * devicePixelRatio).round();
     DebugTrace.event(
       'slide',
       'image.file ${DebugTrace.baseName(shown.path)} '
-          'bytes=${DebugTrace.fileLength(shown)} portrait=$portrait '
-          'decode=${cacheWidth ?? 'auto'}x${cacheHeight ?? 'auto'}',
+          'bytes=${DebugTrace.fileLength(shown)} decode=fit $side',
     );
-    return Image.file(
-      shown,
+    return Image(
+      image: ResizeImage(
+        FileImage(shown),
+        width: side,
+        height: side,
+        policy: ResizeImagePolicy.fit,
+      ),
       fit: fit,
-      cacheWidth: cacheWidth,
-      cacheHeight: cacheHeight,
       errorBuilder: (context, err, stackTrace) {
         DebugTrace.event(
           'slide',
@@ -298,16 +299,6 @@ class _PhotoImage extends StatelessWidget {
       },
     );
   }
-}
-
-/// Whether the photo is shown upright in portrait orientation. The stored size
-/// is the sensor size; EXIF orientations 5 to 8 rotate it by 90 degrees.
-/// Unknown sizes count as landscape.
-bool _isPortrait(PhotoItem item) {
-  final w = item.width, h = item.height;
-  if (w == null || h == null) return false;
-  final rotated = item.orientation >= 5 && item.orientation <= 8;
-  return rotated ? w > h : h > w;
 }
 
 /// Deterministic placeholder (color derived from the item id, plus its

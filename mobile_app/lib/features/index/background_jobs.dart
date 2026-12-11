@@ -66,8 +66,17 @@ class BackgroundJobs extends Notifier<bool> {
           snapshot.age(DateTime.now()) >=
               Duration(hours: settings.indexRefreshHours);
       if (due) {
+        var anyComplete = false;
         for (final source in enabled) {
-          snapshot = await _refreshSource(source, store, snapshot);
+          final (next, complete) =
+              await _refreshSource(source, store, snapshot);
+          snapshot = next;
+          anyComplete = anyComplete || complete;
+        }
+        // Nothing reachable: stay due and try again at the next run.
+        if (anyComplete) {
+          snapshot = await store.merge(const [],
+              replacing: const {}, refreshedAt: DateTime.now());
         }
         unawaited(
             _prepareSmallPhotos(_enabledItems(snapshot, enabled), enabled));
@@ -91,21 +100,25 @@ class BackgroundJobs extends Notifier<bool> {
         .toList();
   }
 
-  /// Replaces the photos of one source in the saved index. Returns the index
-  /// after the replacement, or [current] when the crawl failed.
-  Future<IndexSnapshot> _refreshSource(
+  /// Replaces the photos of one source in the saved index; after an incomplete
+  /// crawl they are only added. Returns the index and whether the crawl was
+  /// complete.
+  Future<(IndexSnapshot, bool)> _refreshSource(
     PhotoSource source,
     PhotoIndexStore store,
     IndexSnapshot current,
   ) async {
     try {
-      final items = await crawlSource(source);
-      return await store.merge(items, replacing: {source.id});
+      var complete = true;
+      final items = await crawlSource(source, onError: (_) => complete = false);
+      final merged =
+          await store.merge(items, replacing: {if (complete) source.id});
+      return (merged, complete);
     } catch (e, st) {
       // A failing source keeps its saved photos; the other sources still run.
       logRecoverableError('Crawl of source ${source.id} failed',
           error: e, stackTrace: st);
-      return current;
+      return (current, false);
     }
   }
 

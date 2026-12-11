@@ -233,7 +233,7 @@ void main() {
           (_) async => Stream.value(Uint8List.fromList([1, 2, 3, 4])));
     }
 
-    test('a connection older than 10 s is replaced by the next download',
+    test('a connection idle for 10 s is replaced by the next download',
         () async {
       final first = _Fake();
       final second = _Fake();
@@ -252,14 +252,18 @@ void main() {
         },
       );
 
-      await source.fetchToCache(item);
-      now = now.add(const Duration(seconds: 9));
-      await source.fetchToCache(item);
-      expect(connectCount, 1, reason: '9 s old connection is still reused');
+      // A finished download is reused, so it is removed to force the next one.
+      Future<void> download() async =>
+          (await source.fetchToCache(item)).valueOrNull!.deleteSync();
 
-      now = now.add(const Duration(seconds: 1));
-      await source.fetchToCache(item);
-      expect(connectCount, 2, reason: '10 s old connection is replaced');
+      await download();
+      now = now.add(const Duration(seconds: 9));
+      await download();
+      expect(connectCount, 1, reason: '9 s idle connection is still reused');
+
+      now = now.add(const Duration(seconds: 10));
+      await download();
+      expect(connectCount, 2, reason: '10 s idle connection is replaced');
       verify(() => first.transport.close()).called(1);
       verifyNever(() => second.transport.close());
       await source.dispose();

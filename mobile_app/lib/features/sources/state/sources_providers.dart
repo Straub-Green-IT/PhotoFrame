@@ -75,6 +75,7 @@ class SourcesController extends AsyncNotifier<List<PhotoSource>> {
     _prefs = prefs;
     final credentialStore = ref.read(secureCredentialStoreProvider);
 
+    var corrupt = false;
     List<PhotoSource> sources;
     if (!prefs.containsKey(_prefsKey)) {
       // First run on this device - seed with the historical default so the
@@ -84,7 +85,9 @@ class SourcesController extends AsyncNotifier<List<PhotoSource>> {
       sources = kReleaseMode ? <PhotoSource>[] : [MockPhotoSource()];
       await _saveDescriptors(prefs, sources);
     } else {
-      final descriptors = _loadDescriptors(prefs);
+      final loaded = _loadDescriptors(prefs);
+      corrupt = loaded == null;
+      final descriptors = loaded ?? const <SourceDescriptor>[];
       sources = [];
       for (final descriptor in descriptors) {
         // A single corrupted/inaccessible keychain entry (e.g. an Android
@@ -115,18 +118,22 @@ class SourcesController extends AsyncNotifier<List<PhotoSource>> {
     // password via SecureCredentialStore.write() BEFORE calling add() -
     // can never run concurrently with this prune and have its brand-new,
     // not-yet-in-`sources`, credential reclaimed as an "orphan".
-    await credentialStore.pruneOrphans(sources.map((s) => s.id).toSet());
+    // An unreadable list says nothing about which passwords are orphans.
+    if (!corrupt) {
+      await credentialStore.pruneOrphans(sources.map((s) => s.id).toSet());
+    }
 
     _liveSources = sources;
     return sources;
   }
 
-  List<SourceDescriptor> _loadDescriptors(SharedPreferences prefs) {
+  /// `null` when the stored value cannot be read.
+  List<SourceDescriptor>? _loadDescriptors(SharedPreferences prefs) {
     final raw = prefs.getString(_prefsKey);
     if (raw == null) return [];
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! List) return [];
+      if (decoded is! List) return null;
       return decoded
           .whereType<Map<dynamic, dynamic>>()
           .map((e) => SourceDescriptor.fromJson(Map<String, dynamic>.from(e)))
@@ -134,7 +141,7 @@ class SourcesController extends AsyncNotifier<List<PhotoSource>> {
     } on FormatException {
       // Corrupt/old-format value - fall back to an empty list rather than
       // crash the whole app on startup.
-      return [];
+      return null;
     }
   }
 

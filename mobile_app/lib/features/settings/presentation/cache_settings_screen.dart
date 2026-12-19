@@ -200,6 +200,16 @@ class CacheSettingsScreen extends ConsumerWidget {
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 24),
+            if (!settings.preparationEnabled)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Die Vorbereitung ist ausgeschaltet (Einstellungen › '
+                  'Diashow). Die folgenden Optionen wirken erst, wenn sie '
+                  'wieder an ist; bis dahin werden die Originale angezeigt.',
+                  style: TextStyle(fontSize: 12, color: Colors.orange),
+                ),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Nur geprüfte, verkleinerte Fotos anzeigen'),
@@ -208,18 +218,22 @@ class CacheSettingsScreen extends ConsumerWidget {
                   'sein kann. Fotos erscheinen, sobald ihre verkleinerte '
                   'Kopie fertig und geprüft ist.'),
               value: settings.onlyPreparedPhotos,
-              onChanged: (v) => notifier
-                  .updateSettings((s) => s.copyWith(onlyPreparedPhotos: v)),
+              onChanged: !settings.preparationEnabled
+                  ? null
+                  : (v) => notifier
+                      .updateSettings((s) => s.copyWith(onlyPreparedPhotos: v)),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Verkleinern nur beim Laden'),
+              title: const Text('Nur am Strom verkleinern'),
               subtitle: const Text(
                   'Die Fotos werden nur verkleinert, solange das Gerät am '
                   'Strom hängt. Schont den Akku und die CPU.'),
               value: settings.smallPhotoOnlyWhileCharging,
-              onChanged: (v) => notifier.updateSettings(
-                  (s) => s.copyWith(smallPhotoOnlyWhileCharging: v)),
+              onChanged: !settings.preparationEnabled
+                  ? null
+                  : (v) => notifier.updateSettings(
+                      (s) => s.copyWith(smallPhotoOnlyWhileCharging: v)),
             ),
             const SizedBox(height: 16),
             Text('Dias pro Batch: ${settings.smallPhotoBatchSize}',
@@ -230,8 +244,10 @@ class CacheSettingsScreen extends ConsumerWidget {
               max: 50,
               divisions: 49,
               label: '${settings.smallPhotoBatchSize}',
-              onChanged: (v) => notifier.updateSettings(
-                  (s) => s.copyWith(smallPhotoBatchSize: v.round())),
+              onChanged: !settings.preparationEnabled
+                  ? null
+                  : (v) => notifier.updateSettings(
+                      (s) => s.copyWith(smallPhotoBatchSize: v.round())),
             ),
             const Text(
               'So viele Fotos werden pro Durchlauf eingereiht und dann '
@@ -245,9 +261,12 @@ class CacheSettingsScreen extends ConsumerWidget {
                 _cacheChanged(ref);
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                      content: Text('Verkleinerte Dias gelöscht – sie werden '
-                          'beim nächsten Index-Lauf neu erstellt.')),
+                  SnackBar(
+                      content: Text(settings.preparationEnabled
+                          ? 'Verkleinerte Dias gelöscht – sie werden beim '
+                              'nächsten Index-Lauf neu erstellt.'
+                          : 'Verkleinerte Dias gelöscht. Die Vorbereitung '
+                              'ist aus, es werden keine neuen erstellt.')),
                 );
               },
               icon: const Icon(Icons.refresh),

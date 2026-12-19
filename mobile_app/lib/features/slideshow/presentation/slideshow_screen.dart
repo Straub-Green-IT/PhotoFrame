@@ -1501,7 +1501,7 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
           // Same action buttons either way; only the content changes.
           _awaitingPrepared
               ? PreparingView(poolSize: _pool?.entries.length)
-              : const EmptyStateView(),
+              : EmptyStateView(hasSources: _sourcesById.isNotEmpty),
           Positioned(
             top: 0,
             right: 0,

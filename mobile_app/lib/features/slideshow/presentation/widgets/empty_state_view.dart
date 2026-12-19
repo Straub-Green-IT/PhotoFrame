@@ -7,7 +7,11 @@ import '../../../sources/presentation/configured_sources_list.dart';
 /// [PhotoSource] is configured yet (or the configured sources yielded no
 /// items), rather than a blank/black screen.
 class EmptyStateView extends StatelessWidget {
-  const EmptyStateView({super.key});
+  const EmptyStateView({super.key, this.hasSources = false});
+
+  /// Sources exist but yield nothing to show (disabled, offline, empty or
+  /// filtered by "only favorites"): the advice is then not to add one.
+  final bool hasSources;
 
   @override
   Widget build(BuildContext context) {
@@ -22,14 +26,19 @@ class EmptyStateView extends StatelessWidget {
                   size: 72, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 24),
               Text(
-                'Noch keine Bilder',
+                hasSources ? 'Keine Fotos zum Anzeigen' : 'Noch keine Bilder',
                 style: Theme.of(context).textTheme.headlineSmall,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
-              const Text(
-                'Füge eine Bildquelle hinzu, damit die Diashow starten kann - '
-                'oder lass dich vom Setup-Guide durch die Einrichtung führen.',
+              Text(
+                hasSources
+                    ? 'Die Quellen enthalten keine Fotos, sind ausgeschaltet '
+                        'oder gerade nicht erreichbar. Prüfe Netzwerk, Quellen '
+                        'und den Filter "Nur Favoriten".'
+                    : 'Füge eine Bildquelle hinzu, damit die Diashow starten '
+                        'kann - oder lass dich vom Setup-Guide durch die '
+                        'Einrichtung führen.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),

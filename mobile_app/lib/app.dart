@@ -161,7 +161,8 @@ class _AccessibilityScope extends StatelessWidget {
     final media = MediaQuery.of(context);
     return MediaQuery(
       data: media.copyWith(
-        textScaler: TextScaler.linear(textScale),
+        // The app's own scale comes on top of the system font size.
+        textScaler: TextScaler.linear(textScale * media.textScaler.scale(1)),
         highContrast: highContrast || media.highContrast,
       ),
       child: child,

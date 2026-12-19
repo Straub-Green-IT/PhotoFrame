@@ -20,6 +20,7 @@ import '../../cache/slideshow_busy.dart';
 import '../../cache/small_photo_cache.dart';
 import '../../favorites/domain/favorites_store.dart';
 import '../../favorites/state/favorites_providers.dart';
+import '../../index/nas_window.dart';
 import '../../index/photo_index_store.dart';
 import '../../index/slideshow_visibility.dart';
 import '../../index/working_set_pool.dart';
@@ -501,7 +502,12 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     FavoritesStore favorites,
   ) {
     return applyPlaylistFilter<PhotoItem>(
-      items,
+      settings.hideScreenshots
+          ? [
+              for (final i in items)
+                if (!isScreenshot(i)) i
+            ]
+          : items,
       PlaylistFilter(favoritesOnly: settings.favoritesOnlyMode),
       stableIdOf: (item) => item.stableId,
       takenAtOf: (item) => item.takenAt,
@@ -573,8 +579,8 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       final store = ref.read(photoIndexStoreProvider);
       final snapshot = await store.load();
       final due = snapshot.items.isEmpty ||
-          snapshot.age(DateTime.now()) >=
-              Duration(hours: settings.indexRefreshHours);
+          indexRefreshDue(
+              settings, snapshot.age(DateTime.now()), DateTime.now());
 
       final failed = <String>{};
       final List<PhotoItem> eligible;
@@ -798,6 +804,7 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     final settings = ref.read(settingsProvider).value ?? const AppSettings();
+    if (!nasAllowedAt(settings, DateTime.now())) return;
     final prefs = await ref.read(sharedPreferencesProvider);
     final today = DailySelection.dayKey(DateTime.now());
     if (!swapDue(lastSwapDay: prefs.getString(_swapDayKey), today: today)) {

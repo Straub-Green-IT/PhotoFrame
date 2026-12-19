@@ -12,6 +12,7 @@ import '../../core/observability/error_reporter.dart';
 import '../../core/utils/app_log.dart';
 import '../../core/utils/debug_trace.dart';
 import '../../services/cache/image_cache_manager.dart';
+import '../index/nas_window.dart';
 import '../settings/domain/app_settings.dart';
 import '../settings/state/settings_providers.dart';
 import '../slideshow/domain/rotation_swap.dart';
@@ -1128,6 +1129,10 @@ final Provider<Future<bool> Function()> isChargingProvider =
           return state == BatteryState.charging || state == BatteryState.full;
         });
 
+/// The clock of the worker. Overridden in tests.
+final Provider<DateTime Function()> nowProvider =
+    Provider<DateTime Function()>((ref) => DateTime.now);
+
 class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
   /// Default batch size; the real value comes from the settings.
   static const defaultBatchSize = 3;
@@ -1289,6 +1294,21 @@ class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
     }
   }
 
+  /// Outside the NAS window (see [nasAllowedAt]) the photos of network sources
+  /// are dropped from the queue. A later [start] queues them again. The first
+  /// [minCopiesOutsideWindow] copies are made at any time.
+  Future<void> _dropOutsideWindow(SmallPhotoCache cache) async {
+    final settings = ref.read(settingsProvider).value;
+    if (settings == null || nasAllowedAt(settings, ref.read(nowProvider)())) {
+      return;
+    }
+    final copies = (await cache.existingFileNames()).length;
+    if (copies < minCopiesOutsideWindow) return;
+    _queued.removeWhere(
+        (_, item) => _sources[item.sourceId] is! LocalFolderSource);
+    _priorityKeys.removeWhere((id) => !_queued.containsKey(id));
+  }
+
   /// Runs [_waitForSlideshow] for tests.
   @visibleForTesting
   Future<void> waitForSlideshowForTest() => _waitForSlideshow();
@@ -1333,7 +1353,9 @@ class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
         for (final item in batch) {
           if (_stopRequested) break;
           await _waitForCharging();
+          await _dropOutsideWindow(cache);
           if (_stopRequested) break;
+          if (!_queued.containsKey(item.stableId)) continue;
           if (anyItemStarted) {
             // Give the UI and the slideshow room between two items.
             await Future<void>.delayed(itemPause);

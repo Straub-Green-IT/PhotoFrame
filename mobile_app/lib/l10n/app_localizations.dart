@@ -1273,6 +1273,48 @@ abstract class AppLocalizations {
   /// In de, this message translates to:
   /// **'Bevorzugt Bilder von diesem Tag in der Vergangenheit zeigen'**
   String get slideshowSettingsOnThisDaySubtitle;
+
+  /// No description provided for @hideScreenshotsTitle.
+  ///
+  /// In de, this message translates to:
+  /// **'Screenshots ausblenden'**
+  String get hideScreenshotsTitle;
+
+  /// No description provided for @hideScreenshotsSubtitle.
+  ///
+  /// In de, this message translates to:
+  /// **'Lässt Fotos aus Ordnern wie „Screenshots“ und Dateien, deren Name mit „Screenshot“ beginnt, weg.'**
+  String get hideScreenshotsSubtitle;
+
+  /// No description provided for @nasWindowTitle.
+  ///
+  /// In de, this message translates to:
+  /// **'NAS nur zu fester Zeit nutzen'**
+  String get nasWindowTitle;
+
+  /// No description provided for @nasWindowSubtitle.
+  ///
+  /// In de, this message translates to:
+  /// **'Außerhalb der Zeit zeigt die Diashow nur gespeicherte Fotos. Das NAS kann dann aus sein. Neue Fotos und Ordner werden im Zeitfenster geladen.'**
+  String get nasWindowSubtitle;
+
+  /// No description provided for @nasWindowNeedsPreparation.
+  ///
+  /// In de, this message translates to:
+  /// **'Dafür muss die Vorbereitung in den Diashow-Einstellungen an sein.'**
+  String get nasWindowNeedsPreparation;
+
+  /// No description provided for @nasWindowFrom.
+  ///
+  /// In de, this message translates to:
+  /// **'Ab'**
+  String get nasWindowFrom;
+
+  /// No description provided for @nasWindowTo.
+  ///
+  /// In de, this message translates to:
+  /// **'Bis'**
+  String get nasWindowTo;
 }
 
 class _AppLocalizationsDelegate

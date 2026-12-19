@@ -9,6 +9,7 @@ import '../settings/state/settings_providers.dart';
 import '../sources/domain/photo_item.dart';
 import '../sources/domain/photo_source.dart';
 import '../sources/state/sources_providers.dart';
+import 'nas_window.dart';
 import 'photo_index_store.dart';
 import 'slideshow_visibility.dart';
 import 'source_indexer.dart';
@@ -61,10 +62,11 @@ class BackgroundJobs extends Notifier<bool> {
       var snapshot = await store.load();
       // Preparation of the photos we already know starts right away and runs
       // alongside the index refresh; new photos are queued into the same run.
-      unawaited(_prepareSmallPhotos(_enabledItems(snapshot, enabled), enabled));
+      unawaited(_prepareSmallPhotos(
+          _enabledItems(snapshot, enabled, settings), enabled));
       final due = snapshot.items.isEmpty ||
-          snapshot.age(DateTime.now()) >=
-              Duration(hours: settings.indexRefreshHours);
+          indexRefreshDue(
+              settings, snapshot.age(DateTime.now()), DateTime.now());
       if (due) {
         var anyComplete = false;
         for (final source in enabled) {
@@ -78,8 +80,8 @@ class BackgroundJobs extends Notifier<bool> {
           snapshot = await store.merge(const [],
               replacing: const {}, refreshedAt: DateTime.now());
         }
-        unawaited(
-            _prepareSmallPhotos(_enabledItems(snapshot, enabled), enabled));
+        unawaited(_prepareSmallPhotos(
+            _enabledItems(snapshot, enabled, settings), enabled));
       }
     } catch (e, st) {
       // Next run tries again.
@@ -92,11 +94,13 @@ class BackgroundJobs extends Notifier<bool> {
   }
 
   List<PhotoItem> _enabledItems(
-      IndexSnapshot snapshot, List<PhotoSource> enabled) {
+      IndexSnapshot snapshot, List<PhotoSource> enabled, AppSettings settings) {
     // Built once: a per-item scan over `enabled` is O(items * sources).
     final enabledIds = {for (final s in enabled) s.id};
     return snapshot.items
-        .where((i) => enabledIds.contains(i.sourceId))
+        .where((i) =>
+            enabledIds.contains(i.sourceId) &&
+            !(settings.hideScreenshots && isScreenshot(i)))
         .toList();
   }
 

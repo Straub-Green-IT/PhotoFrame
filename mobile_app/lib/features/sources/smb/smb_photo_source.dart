@@ -21,7 +21,6 @@
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:smb_connect/smb_connect.dart';
 
@@ -146,6 +145,9 @@ class SmbPhotoSource implements PhotoSource {
   /// A connection is reused only if it was established less than this long
   /// ago (strictly less than: a connection aged exactly 10 s is replaced).
   static const _connectionMaxAge = Duration(seconds: 10);
+
+  /// Bytes per read request of a download.
+  static const _readBlock = 32 * 1024;
   bool _disposed = false;
   int _unsupportedCount = 0;
 
@@ -597,24 +599,34 @@ class SmbPhotoSource implements PhotoSource {
       await localFile.parent.create(recursive: true);
 
       sink = partFile.openWrite();
-      final stream = await connect.openRead(remoteFile).timeout(_stepTimeout);
+      // Read in large blocks with `open`. `openRead` asks for 4 KB at a time,
+      // which took ten times as long on a real NAS, and it yields one reused
+      // buffer for all of them. Every `read` returns a buffer of its own, which
+      // matters because the sink writes later.
+      final reader = await connect.open(remoteFile).timeout(_stepTimeout);
       var written = 0;
-      await for (final chunk in stream.timeout(_stepTimeout)) {
+      while (written < remoteFile.size) {
         token?.throwIfCancelled();
-        // Copied: smb_connect reuses one buffer for every chunk, and the sink
-        // writes later. Without the copy the next chunk overwrites the data
-        // before it is on disk: right length, garbled photo.
-        sink.add(Uint8List.fromList(chunk));
+        final left = remoteFile.size - written;
+        final block = await reader
+            .read(left < _readBlock ? left : _readBlock)
+            .timeout(_stepTimeout);
+        if (block.isEmpty) break;
+        sink.add(block);
         _markUsed(connect);
-        written += chunk.length;
+        written += block.length;
+      }
+      try {
+        await reader.close().timeout(_stepTimeout);
+      } catch (_) {
+        // The photo is complete; only the handle on the server stays open.
       }
       await sink.flush();
       await sink.close();
       sink = null;
 
       if (written != remoteFile.size) {
-        // Too short: the stream ended early without an error. Too long: after a
-        // failed read smb_connect still emits a full chunk of old data.
+        // The file ended early without an error: treat it as a failed read.
         _dropBrokenConnection(connect);
         await _discardPartial(null, partFile);
         return Result.err(

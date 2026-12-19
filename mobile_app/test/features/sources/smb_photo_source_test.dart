@@ -36,6 +36,34 @@ class _Fake {
   final folder = _MockSmbFile();
 }
 
+/// A file on the share: serves [bytes], then reports the end of the file or,
+/// with [thenFail], a broken connection.
+class _Reader implements RandomAccessFile {
+  _Reader(this.bytes, {this.thenFail = false});
+
+  final List<int> bytes;
+  final bool thenFail;
+  int _position = 0;
+
+  @override
+  Future<Uint8List> read(int count) async {
+    if (_position >= bytes.length && thenFail) {
+      throw const SocketException('connection lost');
+    }
+    final end =
+        _position + count > bytes.length ? bytes.length : _position + count;
+    final block = Uint8List.fromList(bytes.sublist(_position, end));
+    _position = end;
+    return block;
+  }
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(_MockSmbFile());
@@ -213,8 +241,8 @@ void main() {
     void serveFile(_Fake fake, List<int> bytes) {
       when(() => fake.folder.isExists).thenReturn(true);
       when(() => fake.folder.size).thenReturn(bytes.length);
-      when(() => fake.connect.openRead(any()))
-          .thenAnswer((_) async => Stream.value(Uint8List.fromList(bytes)));
+      when(() => fake.connect.open(any()))
+          .thenAnswer((_) async => _Reader(bytes));
     }
 
     /// Makes [fake] report [size] bytes but deliver only the first two, then
@@ -222,34 +250,24 @@ void main() {
     void failMidway(_Fake fake, {required int size}) {
       when(() => fake.folder.isExists).thenReturn(true);
       when(() => fake.folder.size).thenReturn(size);
-      when(() => fake.connect.openRead(any()))
-          .thenAnswer((_) async => _twoBytesThenError());
+      when(() => fake.connect.open(any()))
+          .thenAnswer((_) async => _Reader([1, 2], thenFail: true));
     }
 
     /// Makes [fake] report 8 bytes but end the stream after 4 without error.
     void serveShort(_Fake fake) {
       when(() => fake.folder.isExists).thenReturn(true);
       when(() => fake.folder.size).thenReturn(8);
-      when(() => fake.connect.openRead(any())).thenAnswer(
-          (_) async => Stream.value(Uint8List.fromList([1, 2, 3, 4])));
+      when(() => fake.connect.open(any()))
+          .thenAnswer((_) async => _Reader([1, 2, 3, 4]));
     }
 
-    test('chunks that share one buffer are written unchanged', () async {
-      // smb_connect yields the same buffer again and again.
-      const chunks = 2000, size = 4095;
-      Stream<Uint8List> reused() async* {
-        final buffer = Uint8List(size);
-        for (var i = 0; i < chunks; i++) {
-          buffer.fillRange(0, size, i % 251);
-          yield buffer;
-        }
-      }
-
+    test('a photo of many blocks is written unchanged', () async {
+      final bytes = [
+        for (var i = 0; i < 300001; i++) (i * 31 + i ~/ 977) % 256
+      ];
       final fake = _Fake();
-      when(() => fake.folder.isExists).thenReturn(true);
-      when(() => fake.folder.size).thenReturn(chunks * size);
-      when(() => fake.connect.openRead(any()))
-          .thenAnswer((_) async => reused());
+      serveFile(fake, bytes);
       final source = SmbPhotoSource(
         id: 'smb1',
         config: _config,
@@ -257,13 +275,7 @@ void main() {
         connector: (_) async => fake.connect,
       );
       final file = (await source.fetchToCache(item)).valueOrNull!;
-      final bytes = await file.readAsBytes();
-      expect(bytes.length, chunks * size);
-      var wrong = 0;
-      for (var i = 0; i < chunks; i++) {
-        if (bytes[i * size] != i % 251) wrong++;
-      }
-      expect(wrong, 0);
+      expect(await file.readAsBytes(), bytes);
       await source.dispose();
     });
 
@@ -443,10 +455,4 @@ void main() {
       expect(connectCount, 0);
     });
   });
-}
-
-/// Emits two bytes and then fails, like a connection that drops mid-read.
-Stream<Uint8List> _twoBytesThenError() async* {
-  yield Uint8List.fromList([1, 2]);
-  throw StateError('socket reset');
 }

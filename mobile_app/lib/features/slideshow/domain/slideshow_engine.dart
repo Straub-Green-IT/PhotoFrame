@@ -125,6 +125,13 @@ class SlideshowEngine {
     return List.unmodifiable(_lookahead.take(wanted));
   }
 
+  /// Takes [entry] out of the upcoming photos, because it is shown as part of
+  /// another slide. It comes up again in the next cycle.
+  void takeFromUpcoming(PoolEntry entry) {
+    _lookahead.removeWhere((other) => other.key == entry.key);
+    _pool.registerShown(entry.sourceId, entry.itemId);
+  }
+
   /// Looks up the [PhotoSource] backing the currently shown item, if any.
   PhotoSource? get currentSource =>
       _currentEntry == null ? null : _sources[_currentEntry!.sourceId];

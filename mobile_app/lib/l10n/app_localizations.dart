@@ -1315,6 +1315,54 @@ abstract class AppLocalizations {
   /// In de, this message translates to:
   /// **'Bis'**
   String get nasWindowTo;
+
+  /// No description provided for @pairPortraitsTitle.
+  ///
+  /// In de, this message translates to:
+  /// **'Hochformatfotos zu zweit zeigen'**
+  String get pairPortraitsTitle;
+
+  /// No description provided for @pairPortraitsSubtitle.
+  ///
+  /// In de, this message translates to:
+  /// **'Zeigt auf einem quer stehenden Bildschirm zwei Hochformatfotos nebeneinander. Dafür muss die Vorbereitung an sein.'**
+  String get pairPortraitsSubtitle;
+
+  /// No description provided for @homeNasStatus.
+  ///
+  /// In de, this message translates to:
+  /// **'NAS'**
+  String get homeNasStatus;
+
+  /// No description provided for @homeNasAlways.
+  ///
+  /// In de, this message translates to:
+  /// **'wird ständig gebraucht'**
+  String get homeNasAlways;
+
+  /// No description provided for @homeNasFilling.
+  ///
+  /// In de, this message translates to:
+  /// **'bitte anlassen, Speicher zu {percent} % gefüllt'**
+  String homeNasFilling(int percent);
+
+  /// No description provided for @homeNasInWindow.
+  ///
+  /// In de, this message translates to:
+  /// **'wird gerade für neue Fotos genutzt'**
+  String get homeNasInWindow;
+
+  /// No description provided for @homeNasOffUntil.
+  ///
+  /// In de, this message translates to:
+  /// **'kann aus sein bis {time}'**
+  String homeNasOffUntil(String time);
+
+  /// No description provided for @homeNasOnceADay.
+  ///
+  /// In de, this message translates to:
+  /// **'kann aus sein, einmal am Tag einschalten'**
+  String get homeNasOnceADay;
 }
 
 class _AppLocalizationsDelegate

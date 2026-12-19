@@ -80,3 +80,21 @@ const double cacheEvictShare = 0.92;
 /// stops the growth of the rotation pool.
 bool downloadsAllowed({required int cachedBytes, required int limitBytes}) =>
     cachedBytes < limitBytes * cacheFullShare;
+
+/// Photos taken within this time count as new.
+const Duration recentPhotoAge = Duration(days: 30);
+
+/// [items] with the new ones (see [recentPhotoAge]) in front. The order within
+/// both groups stays as it is.
+List<T> recentFirst<T>(
+  Iterable<T> items, {
+  required DateTime Function(T item) dateOf,
+  required DateTime now,
+}) {
+  final since = now.subtract(recentPhotoAge);
+  final recent = <T>[], older = <T>[];
+  for (final item in items) {
+    (dateOf(item).isAfter(since) ? recent : older).add(item);
+  }
+  return [...recent, ...older];
+}

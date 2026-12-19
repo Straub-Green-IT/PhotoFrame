@@ -69,6 +69,7 @@ class AppSettings {
     // Favorites / date filter (P2)
     this.favoritesOnlyMode = false,
     this.hideScreenshots = true,
+    this.pairPortraits = true,
     this.nasWindowEnabled = false,
     this.nasWindowStartMinutes = 18 * 60,
     this.nasWindowEndMinutes = 20 * 60,
@@ -199,6 +200,10 @@ class AppSettings {
 
   /// Leaves out screenshots (see `isScreenshot` in `nas_window.dart`).
   final bool hideScreenshots;
+
+  /// Shows two upright photos side by side on a landscape screen. Needs
+  /// prepared copies and the single-photo layout.
+  final bool pairPortraits;
 
   /// When on, network sources are only used between [nasWindowStartMinutes]
   /// and [nasWindowEndMinutes] (minutes since midnight), so a NAS can be off
@@ -348,6 +353,7 @@ class AppSettings {
     int? rotationRenewalDays,
     bool? favoritesOnlyMode,
     bool? hideScreenshots,
+    bool? pairPortraits,
     bool? nasWindowEnabled,
     int? nasWindowStartMinutes,
     int? nasWindowEndMinutes,
@@ -407,6 +413,7 @@ class AppSettings {
       rotationRenewalDays: rotationRenewalDays ?? this.rotationRenewalDays,
       favoritesOnlyMode: favoritesOnlyMode ?? this.favoritesOnlyMode,
       hideScreenshots: hideScreenshots ?? this.hideScreenshots,
+      pairPortraits: pairPortraits ?? this.pairPortraits,
       nasWindowEnabled: nasWindowEnabled ?? this.nasWindowEnabled,
       nasWindowStartMinutes:
           nasWindowStartMinutes ?? this.nasWindowStartMinutes,
@@ -470,6 +477,7 @@ class AppSettings {
         'rotationRenewalDays': rotationRenewalDays,
         'favoritesOnlyMode': favoritesOnlyMode,
         'hideScreenshots': hideScreenshots,
+        'pairPortraits': pairPortraits,
         'nasWindowEnabled': nasWindowEnabled,
         'nasWindowStartMinutes': nasWindowStartMinutes,
         'nasWindowEndMinutes': nasWindowEndMinutes,
@@ -540,6 +548,7 @@ class AppSettings {
       rotationRenewalDays: json['rotationRenewalDays'] as int? ?? 7,
       favoritesOnlyMode: json['favoritesOnlyMode'] as bool? ?? false,
       hideScreenshots: json['hideScreenshots'] as bool? ?? true,
+      pairPortraits: json['pairPortraits'] as bool? ?? true,
       nasWindowEnabled: json['nasWindowEnabled'] as bool? ?? false,
       nasWindowStartMinutes: json['nasWindowStartMinutes'] as int? ?? 18 * 60,
       nasWindowEndMinutes: json['nasWindowEndMinutes'] as int? ?? 20 * 60,

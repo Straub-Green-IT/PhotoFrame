@@ -79,4 +79,15 @@ void main() {
     await advance;
     expect(e.isRunning, isFalse);
   });
+
+  test('a photo taken for a pair does not come up next', () async {
+    final e = engine((_) async => true);
+    await e.start();
+    final upcoming = e.upcomingEntries(3);
+    final taken = upcoming.first;
+    e.takeFromUpcoming(taken);
+    await e.skipToNext();
+    expect(e.currentItem?.id, upcoming[1].itemId);
+    await e.dispose();
+  });
 }

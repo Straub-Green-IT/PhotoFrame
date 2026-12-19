@@ -712,4 +712,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nasWindowTo => 'To';
+
+  @override
+  String get pairPortraitsTitle => 'Show upright photos in pairs';
+
+  @override
+  String get pairPortraitsSubtitle =>
+      'Shows two upright photos side by side on a landscape screen. Needs preparation to be on.';
+
+  @override
+  String get homeNasStatus => 'NAS';
+
+  @override
+  String get homeNasAlways => 'needed all the time';
+
+  @override
+  String homeNasFilling(int percent) {
+    return 'keep it on, storage $percent % filled';
+  }
+
+  @override
+  String get homeNasInWindow => 'in use for new photos';
+
+  @override
+  String homeNasOffUntil(String time) {
+    return 'can be off until $time';
+  }
+
+  @override
+  String get homeNasOnceADay => 'can be off, switch it on once a day';
 }

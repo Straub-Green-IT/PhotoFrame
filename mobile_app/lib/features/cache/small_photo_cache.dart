@@ -1145,6 +1145,19 @@ class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
   /// back-to-back, and the slideshow gets idle time in between.
   static const itemPause = Duration(seconds: 4);
 
+  /// The pause while the device charges: the cache is full sooner, and the NAS
+  /// can be switched off sooner.
+  static const chargingItemPause = Duration(seconds: 1);
+
+  Future<Duration> _pauseBetweenItems() async {
+    try {
+      if (await ref.read(isChargingProvider)()) return chargingItemPause;
+    } catch (_) {
+      // Unknown battery state: take the longer pause.
+    }
+    return itemPause;
+  }
+
   /// How often the worker checks [slideshowBusyProvider] while it waits to
   /// scale a photo.
   static const busyPollInterval = Duration(milliseconds: 300);
@@ -1224,7 +1237,11 @@ class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
   ) async {
     _sources.addAll(sourcesById);
     final notConvertible = await _notConvertible.load();
-    for (final item in List<PhotoItem>.of(items)..shuffle()) {
+    for (final item in recentFirst(
+      List<PhotoItem>.of(items)..shuffle(),
+      dateOf: (i) => i.takenAt ?? i.mtime,
+      now: ref.read(nowProvider)(),
+    )) {
       if (_queued.containsKey(item.stableId)) continue;
       if (_doneKeys.contains(item.stableId) ||
           _failedRecently(item) ||
@@ -1358,7 +1375,7 @@ class SmallPhotoWorker extends Notifier<SmallPhotoStatus> {
           if (!_queued.containsKey(item.stableId)) continue;
           if (anyItemStarted) {
             // Give the UI and the slideshow room between two items.
-            await Future<void>.delayed(itemPause);
+            await Future<void>.delayed(await _pauseBetweenItems());
             if (_stopRequested) break;
           }
           anyItemStarted = true;

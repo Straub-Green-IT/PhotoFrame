@@ -17,7 +17,8 @@ import 'package:mobile_app/features/sources/state/sources_providers.dart';
 /// Settings fixed to the defaults, so the job does not read shared preferences.
 class _FixedSettings extends AppSettingsController {
   @override
-  Future<AppSettings> build() async => const AppSettings(smallPhotoPreparation: true);
+  Future<AppSettings> build() async =>
+      const AppSettings(smallPhotoPreparation: true);
 }
 
 /// Settings fixed to [settings], so the job reads them without preferences.

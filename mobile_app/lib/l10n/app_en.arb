@@ -299,5 +299,13 @@
   "nasWindowSubtitle": "Outside this time the slideshow shows stored photos only, so the NAS can be off. New photos and folders are loaded within the window.",
   "nasWindowNeedsPreparation": "This needs preparation to be on in the slideshow settings.",
   "nasWindowFrom": "From",
-  "nasWindowTo": "To"
+  "nasWindowTo": "To",
+  "pairPortraitsTitle": "Show upright photos in pairs",
+  "pairPortraitsSubtitle": "Shows two upright photos side by side on a landscape screen. Needs preparation to be on.",
+  "homeNasStatus": "NAS",
+  "homeNasAlways": "needed all the time",
+  "homeNasFilling": "keep it on, storage {percent} % filled",
+  "homeNasInWindow": "in use for new photos",
+  "homeNasOffUntil": "can be off until {time}",
+  "homeNasOnceADay": "can be off, switch it on once a day"
 }

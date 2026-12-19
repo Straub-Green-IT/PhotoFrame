@@ -11,6 +11,8 @@ import '../core/utils/app_log.dart';
 import '../features/cache/prepared_count_provider.dart';
 import '../features/cache/small_photo_cache.dart';
 import '../features/cache/small_photo_usage_provider.dart';
+import '../features/index/nas_status.dart';
+import '../features/index/nas_window.dart';
 import '../features/index/photo_index_store.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../features/settings/state/settings_providers.dart';
@@ -92,6 +94,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       final names = await cache.existingFileNames();
       for (final item in snapshot.items) {
         if (!sourcesById.containsKey(item.sourceId)) continue;
+        if (settings.hideScreenshots && isScreenshot(item)) continue;
         if (!names.contains(SmallPhotoCache.fileNameFor(item))) {
           pending.add(item);
         }
@@ -213,6 +216,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       style: const TextStyle(color: Colors.white54),
                     ),
                   ),
+                  if (usage.value != null &&
+                      sources.any((s) =>
+                          s.type != SourceType.local &&
+                          s.type != SourceType.mock &&
+                          !disabled.contains(s.id)))
+                    _StatusRow(
+                      icon: Icons.dns_outlined,
+                      label: l10n.homeNasStatus,
+                      value:
+                          _nasText(context, settings, usage.value!.totalBytes),
+                    ),
                   _StatusRow(
                     icon: Icons.cloud_done_outlined,
                     label: l10n.settingsSourcesTitle,
@@ -262,6 +276,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ],
       ),
     );
+  }
+
+  static String _nasText(
+      BuildContext context, AppSettings settings, int usedBytes) {
+    final l10n = AppLocalizations.of(context);
+    final start = settings.nasWindowStartMinutes;
+    return switch (
+        nasNeed(settings, usedBytes: usedBytes, now: DateTime.now())) {
+      NasNeed.always => l10n.homeNasAlways,
+      NasNeed.filling => l10n.homeNasFilling(cacheFillPercent(
+          usedBytes: usedBytes, limitBytes: settings.cacheLimitBytes)),
+      NasNeed.inWindow => l10n.homeNasInWindow,
+      NasNeed.offUntilWindow => l10n.homeNasOffUntil(
+          TimeOfDay(hour: start ~/ 60, minute: start % 60).format(context)),
+      NasNeed.onceADay => l10n.homeNasOnceADay,
+    };
   }
 
   static String _stamp(DateTime t) {

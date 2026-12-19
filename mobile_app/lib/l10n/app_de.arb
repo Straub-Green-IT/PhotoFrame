@@ -419,5 +419,15 @@
   "nasWindowSubtitle": "Außerhalb der Zeit zeigt die Diashow nur gespeicherte Fotos. Das NAS kann dann aus sein. Neue Fotos und Ordner werden im Zeitfenster geladen.",
   "nasWindowNeedsPreparation": "Dafür muss die Vorbereitung in den Diashow-Einstellungen an sein.",
   "nasWindowFrom": "Ab",
-  "nasWindowTo": "Bis"
+  "nasWindowTo": "Bis",
+  "pairPortraitsTitle": "Hochformatfotos zu zweit zeigen",
+  "pairPortraitsSubtitle": "Zeigt auf einem quer stehenden Bildschirm zwei Hochformatfotos nebeneinander. Dafür muss die Vorbereitung an sein.",
+  "homeNasStatus": "NAS",
+  "homeNasAlways": "wird ständig gebraucht",
+  "homeNasFilling": "bitte anlassen, Speicher zu {percent} % gefüllt",
+  "@homeNasFilling": {"placeholders": {"percent": {"type": "int"}}},
+  "homeNasInWindow": "wird gerade für neue Fotos genutzt",
+  "homeNasOffUntil": "kann aus sein bis {time}",
+  "@homeNasOffUntil": {"placeholders": {"time": {"type": "String"}}},
+  "homeNasOnceADay": "kann aus sein, einmal am Tag einschalten"
 }

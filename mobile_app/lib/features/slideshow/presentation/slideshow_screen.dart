@@ -634,11 +634,16 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       if (fresh.isEmpty || !mounted || _engine != engine) return;
       // Replacements come from today's selection first, then the rest of the index.
       final freshSet = {for (final i in fresh) _keyOf(i)};
-      _replacementOrder = [
-        ...fresh,
-        for (final i in List<PhotoItem>.of(eligible)..shuffle())
-          if (!freshSet.contains(_keyOf(i))) i,
-      ];
+      // New photos go first.
+      _replacementOrder = recentFirst(
+        [
+          ...fresh,
+          for (final i in List<PhotoItem>.of(eligible)..shuffle())
+            if (!freshSet.contains(_keyOf(i))) i,
+        ],
+        dateOf: (i) => i.takenAt ?? i.mtime,
+        now: DateTime.now(),
+      );
       final freshKeys = {for (final i in fresh) '${i.sourceId}::${i.id}'};
       // Photos that are cached stay in the rotation even when they are not in
       // today's selection, and so do the photos of sources that failed.
@@ -977,8 +982,17 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
 
   void _markFileReady(PhotoItem item) => _cachedKeys.add(_keyOf(item));
 
-  /// The photo loaded last by [_prepareSlide], handed to its slide.
-  (String, File)? _readySlide;
+  /// The photos loaded last by [_prepareSlide] (two for a pair), by key,
+  /// handed to their slide.
+  Map<String, File> _readyFiles = const {};
+
+  /// The second photo of a slide that shows two upright photos, by the key of
+  /// the first one. Kept for going back, at most [_maxPartners].
+  final Map<String, PhotoItem> _partners = {};
+  static const _maxPartners = 60;
+
+  /// How many upcoming photos are looked at to find a second upright photo.
+  static const _partnerSearch = 40;
 
   /// Longest wait for one photo before another one is tried. The download goes
   /// on, so the photo is ready on a later turn.
@@ -1019,13 +1033,8 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       }
       return false;
     }
-    Object? error;
-    for (final backdrop in [true, false]) {
-      if (!mounted) return false;
-      await precacheImage(
-          slideImage(context, file, backdrop: backdrop), context,
-          onError: (e, _) => error = e);
-    }
+    final error = await _decode(file);
+    if (!mounted) return false;
     if (error != null) {
       _cachedKeys.remove(_keyOf(item));
       reportPhotoProblem('decode_failed', {
@@ -1035,9 +1044,78 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       });
       return false;
     }
-    _readySlide = (_keyOf(item), file);
+    final partner = await _findPartner(item, file);
+    if (!mounted) return false;
+    _partners.remove(_keyOf(item));
+    if (partner != null) {
+      if (_partners.length >= _maxPartners) {
+        _partners.remove(_partners.keys.first);
+      }
+      _partners[_keyOf(item)] = partner.$1;
+    }
+    _readyFiles = {
+      _keyOf(item): file,
+      if (partner != null) _keyOf(partner.$1): partner.$2,
+    };
     _markFileReady(item);
     return true;
+  }
+
+  /// Decodes [file] into the image cache. Returns the error, if any.
+  Future<Object?> _decode(File file) async {
+    Object? error;
+    for (final backdrop in [true, false]) {
+      if (!mounted) return null;
+      await precacheImage(
+          slideImage(context, file, backdrop: backdrop), context,
+          onError: (e, _) => error = e);
+    }
+    return error;
+  }
+
+  /// A second upright photo to show next to [item], or `null`: one of the next
+  /// photos whose prepared copy is on the device. Only prepared copies are
+  /// used, their pixels are already turned the right way. Never fails: without
+  /// a partner the photo is shown alone.
+  Future<(PhotoItem, File)?> _findPartner(PhotoItem item, File file) async {
+    try {
+      final engine = _engine;
+      final settings = ref.read(settingsProvider).value;
+      final screen = MediaQuery.sizeOf(context);
+      if (engine == null ||
+          settings == null ||
+          !settings.pairPortraits ||
+          settings.slideLayout != SlideLayout.single ||
+          screen.width <= screen.height) {
+        return null;
+      }
+      final cache = ref.read(smallPhotoCacheProvider);
+      if ((await cache.existing(item))?.path != file.path ||
+          !await _isUpright(file)) {
+        return null;
+      }
+      for (final entry in engine.upcomingEntries(_partnerSearch)) {
+        if (!_cachedKeys.contains(entry.key)) continue;
+        final other = _itemsByKey[entry.key];
+        if (other == null || entry.key == _keyOf(item)) continue;
+        final copy = await cache.existing(other);
+        if (copy == null || !await _isUpright(copy)) continue;
+        final checked = await cache.verifiedExisting(other);
+        if (!mounted || _engine != engine) return null;
+        if (checked == null || await _decode(checked) != null) continue;
+        if (!mounted || _engine != engine) return null;
+        engine.takeFromUpcoming(entry);
+        return (other, checked);
+      }
+    } catch (e) {
+      debugPrint('No second photo: $e');
+    }
+    return null;
+  }
+
+  static Future<bool> _isUpright(File file) async {
+    final size = await SmallPhotoCache.imageSize(file);
+    return size != null && size.$2 >= size.$1 * 1.2;
   }
 
   /// Adds [item] to [_cachedKeys] when its prepared copy exists. Only file
@@ -1679,10 +1757,34 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
                         onUnavailable: (reason) =>
                             _skipUnavailable(item, reason),
                         onFileReady: _markFileReady,
-                        readyFile: _readySlide?.$1 == _keyOf(item)
-                            ? _readySlide?.$2
-                            : null,
+                        readyFile: _readyFiles[_keyOf(item)],
                       );
+            final partner = item == null || !settings.pairPortraits
+                ? null
+                : _partners[_keyOf(item)];
+            final partnerSource =
+                partner == null ? null : _sourcesById[partner.sourceId];
+            final paired = slide is SlideRenderer &&
+                partner != null &&
+                partnerSource != null &&
+                MediaQuery.sizeOf(context).width >
+                    MediaQuery.sizeOf(context).height;
+            if (paired) {
+              slide = PairSlide(
+                left: slide,
+                right: SlideRenderer(
+                  item: partner,
+                  source: partnerSource,
+                  displayMode: settings.displayMode,
+                  onUnavailable: (_) {
+                    if (mounted) {
+                      setState(() => _partners.remove(_keyOf(item!)));
+                    }
+                  },
+                  readyFile: _readyFiles[_keyOf(partner)],
+                ),
+              );
+            }
             if (item != null && effective.kenBurnsEnabled) {
               slide = KenBurnsEffect(
                 key: ValueKey(item.id),
@@ -1805,8 +1907,10 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
                 if (settings.showImageDetails && item != null)
                   PathOverlay(
                     text: _originText(item),
-                    onRight: settings.imageDetailsOnRight,
+                    onRight: !paired && settings.imageDetailsOnRight,
                   ),
+                if (settings.showImageDetails && paired)
+                  PathOverlay(text: _originText(partner), onRight: true),
                 if (settings.showSourceLabel && item != null)
                   SourceLabelOverlay(label: item.sourceId),
                 // The path overlay already shows the date, so the caption is only
@@ -1881,6 +1985,27 @@ class _InfoBarDivider extends StatelessWidget {
 }
 
 /// Four photos in a 2x2 grid, each cropped to fill its cell.
+/// Two upright photos side by side. Each half clips its own blurred backdrop.
+class PairSlide extends StatelessWidget {
+  const PairSlide({super.key, required this.left, required this.right});
+
+  final Widget left;
+  final Widget right;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+        color: Colors.black,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: ClipRect(child: left)),
+            const SizedBox(width: 4),
+            Expanded(child: ClipRect(child: right)),
+          ],
+        ),
+      );
+}
+
 class _GridSlide extends StatelessWidget {
   const _GridSlide({
     required this.items,

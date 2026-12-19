@@ -718,4 +718,33 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get nasWindowTo => 'Bis';
+
+  @override
+  String get pairPortraitsTitle => 'Hochformatfotos zu zweit zeigen';
+
+  @override
+  String get pairPortraitsSubtitle =>
+      'Zeigt auf einem quer stehenden Bildschirm zwei Hochformatfotos nebeneinander. Dafür muss die Vorbereitung an sein.';
+
+  @override
+  String get homeNasStatus => 'NAS';
+
+  @override
+  String get homeNasAlways => 'wird ständig gebraucht';
+
+  @override
+  String homeNasFilling(int percent) {
+    return 'bitte anlassen, Speicher zu $percent % gefüllt';
+  }
+
+  @override
+  String get homeNasInWindow => 'wird gerade für neue Fotos genutzt';
+
+  @override
+  String homeNasOffUntil(String time) {
+    return 'kann aus sein bis $time';
+  }
+
+  @override
+  String get homeNasOnceADay => 'kann aus sein, einmal am Tag einschalten';
 }

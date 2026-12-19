@@ -212,6 +212,17 @@ class SlideshowSettingsScreen extends ConsumerWidget {
               onSelectionChanged: (sel) => notifier
                   .updateSettings((s) => s.copyWith(slideLayout: sel.first)),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.pairPortraitsTitle),
+              subtitle: Text(l10n.pairPortraitsSubtitle),
+              value: settings.pairPortraits,
+              onChanged: settings.slideLayout != SlideLayout.single ||
+                      !settings.preparationEnabled
+                  ? null
+                  : (v) => notifier
+                      .updateSettings((s) => s.copyWith(pairPortraits: v)),
+            ),
             const Divider(height: 32),
             Text(l10n.slideshowSettingsImageDetails,
                 style: Theme.of(context).textTheme.titleMedium),

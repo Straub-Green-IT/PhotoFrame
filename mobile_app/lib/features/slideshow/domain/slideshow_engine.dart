@@ -41,6 +41,7 @@ class SlideshowEngine {
     SlideshowConfig config = const SlideshowConfig(),
     this.isCached,
     this.prepare,
+    this.similar,
   })  : _pool = pool,
         _sources = sources,
         _resolveItem = resolveItem,
@@ -64,6 +65,15 @@ class SlideshowEngine {
   /// the pool, the next cached entry is shown instead. The skipped entry stays
   /// in the pool and is queued again, so it comes up later.
   final bool Function(PoolEntry entry)? isCached;
+
+  /// Whether two entries are near-duplicates (a series). A photo that is
+  /// similar to one of the last [_recentCount] shown is put back and another is
+  /// taken, up to [_similarTries] times; then it is shown anyway.
+  final bool Function(PoolEntry a, PoolEntry b)? similar;
+
+  static const _recentCount = 4;
+  static const _similarTries = 8;
+  final List<PoolEntry> _recentShown = [];
 
   /// Loads a photo so that it can be shown without waiting; `false` when that
   /// failed. The photo on screen stays until the next one is ready. Not used
@@ -130,6 +140,7 @@ class SlideshowEngine {
   void takeFromUpcoming(PoolEntry entry) {
     _lookahead.removeWhere((other) => other.key == entry.key);
     _pool.registerShown(entry.sourceId, entry.itemId);
+    _rememberShown(entry);
   }
 
   /// Looks up the [PhotoSource] backing the currently shown item, if any.
@@ -226,6 +237,28 @@ class SlideshowEngine {
   ///
   /// Synchronous and in-memory only: the [isCached] check does no I/O.
   PoolEntry _takeNextEntry() {
+    var entry = _pickEntry();
+    final similar = this.similar;
+    if (similar == null) return entry;
+    // Set aside until a different one is found, and queued again afterwards.
+    // They must not go back at once: the next pick would take them again.
+    final aside = <PoolEntry>[];
+    for (var i = 0;
+        i < _similarTries && _recentShown.any((r) => similar(r, entry));
+        i++) {
+      aside.add(entry);
+      entry = _pickEntry();
+    }
+    _lookahead.addAll(aside);
+    return entry;
+  }
+
+  void _rememberShown(PoolEntry entry) {
+    _recentShown.add(entry);
+    if (_recentShown.length > _recentCount) _recentShown.removeAt(0);
+  }
+
+  PoolEntry _pickEntry() {
     final first = _takeInOrder();
     final isCached = this.isCached;
     if (isCached == null || isCached(first)) return first;
@@ -301,6 +334,7 @@ class SlideshowEngine {
 
     DebugTrace.event('slideshow', 'advance ${item.stableId}');
     _pool.registerShown(entry.sourceId, entry.itemId);
+    _rememberShown(entry);
     final shownEntry = _currentEntry;
     final shownItem = _currentItem;
     if (shownEntry != null && shownItem != null) {

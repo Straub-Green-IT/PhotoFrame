@@ -307,5 +307,11 @@
   "homeNasFilling": "keep it on, storage {percent} % filled",
   "homeNasInWindow": "in use for new photos",
   "homeNasOffUntil": "can be off until {time}",
-  "homeNasOnceADay": "can be off, switch it on once a day"
+  "homeNasOnceADay": "can be off, switch it on once a day",
+  "overlayHidePhoto": "Never show this photo again",
+  "photoHidden": "The photo will not be shown again",
+  "photoHiddenUndo": "Undo",
+  "hiddenPhotosTitle": "Hidden photos: {count}",
+  "hiddenPhotosSubtitle": "Tap in the slideshow and choose \"Never show again\".",
+  "hiddenPhotosShowAll": "Show all again"
 }

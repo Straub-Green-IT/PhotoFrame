@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../favorites/state/favorites_providers.dart';
 import '../../slideshow/domain/slideshow_config.dart';
 import '../domain/app_settings.dart';
 import '../state/settings_providers.dart';
@@ -212,6 +213,18 @@ class SlideshowSettingsScreen extends ConsumerWidget {
               onSelectionChanged: (sel) => notifier
                   .updateSettings((s) => s.copyWith(slideLayout: sel.first)),
             ),
+            Builder(builder: (context) {
+              final hidden = ref.watch(hiddenPhotosStoreProvider);
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.hiddenPhotosTitle(hidden.count)),
+                subtitle: Text(l10n.hiddenPhotosSubtitle),
+                trailing: TextButton(
+                  onPressed: hidden.count == 0 ? null : hidden.showAll,
+                  child: Text(l10n.hiddenPhotosShowAll),
+                ),
+              );
+            }),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.pairPortraitsTitle),

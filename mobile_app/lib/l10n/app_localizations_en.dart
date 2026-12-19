@@ -741,4 +741,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNasOnceADay => 'can be off, switch it on once a day';
+
+  @override
+  String get overlayHidePhoto => 'Never show this photo again';
+
+  @override
+  String get photoHidden => 'The photo will not be shown again';
+
+  @override
+  String get photoHiddenUndo => 'Undo';
+
+  @override
+  String hiddenPhotosTitle(int count) {
+    return 'Hidden photos: $count';
+  }
+
+  @override
+  String get hiddenPhotosSubtitle =>
+      'Tap in the slideshow and choose \"Never show again\".';
+
+  @override
+  String get hiddenPhotosShowAll => 'Show all again';
 }

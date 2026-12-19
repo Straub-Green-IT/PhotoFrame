@@ -1363,6 +1363,42 @@ abstract class AppLocalizations {
   /// In de, this message translates to:
   /// **'kann aus sein, einmal am Tag einschalten'**
   String get homeNasOnceADay;
+
+  /// No description provided for @overlayHidePhoto.
+  ///
+  /// In de, this message translates to:
+  /// **'Dieses Foto nie mehr zeigen'**
+  String get overlayHidePhoto;
+
+  /// No description provided for @photoHidden.
+  ///
+  /// In de, this message translates to:
+  /// **'Foto wird nicht mehr gezeigt'**
+  String get photoHidden;
+
+  /// No description provided for @photoHiddenUndo.
+  ///
+  /// In de, this message translates to:
+  /// **'Rückgängig'**
+  String get photoHiddenUndo;
+
+  /// No description provided for @hiddenPhotosTitle.
+  ///
+  /// In de, this message translates to:
+  /// **'Ausgeblendete Fotos: {count}'**
+  String hiddenPhotosTitle(int count);
+
+  /// No description provided for @hiddenPhotosSubtitle.
+  ///
+  /// In de, this message translates to:
+  /// **'In der Diashow antippen und „Nie mehr zeigen“ wählen.'**
+  String get hiddenPhotosSubtitle;
+
+  /// No description provided for @hiddenPhotosShowAll.
+  ///
+  /// In de, this message translates to:
+  /// **'Alle wieder zeigen'**
+  String get hiddenPhotosShowAll;
 }
 
 class _AppLocalizationsDelegate

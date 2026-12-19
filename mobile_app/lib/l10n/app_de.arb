@@ -429,5 +429,12 @@
   "homeNasInWindow": "wird gerade für neue Fotos genutzt",
   "homeNasOffUntil": "kann aus sein bis {time}",
   "@homeNasOffUntil": {"placeholders": {"time": {"type": "String"}}},
-  "homeNasOnceADay": "kann aus sein, einmal am Tag einschalten"
+  "homeNasOnceADay": "kann aus sein, einmal am Tag einschalten",
+  "overlayHidePhoto": "Dieses Foto nie mehr zeigen",
+  "photoHidden": "Foto wird nicht mehr gezeigt",
+  "photoHiddenUndo": "Rückgängig",
+  "hiddenPhotosTitle": "Ausgeblendete Fotos: {count}",
+  "@hiddenPhotosTitle": {"placeholders": {"count": {"type": "int"}}},
+  "hiddenPhotosSubtitle": "In der Diashow antippen und „Nie mehr zeigen“ wählen.",
+  "hiddenPhotosShowAll": "Alle wieder zeigen"
 }

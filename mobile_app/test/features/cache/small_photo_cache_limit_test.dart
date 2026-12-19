@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_app/core/utils/cancellation_token.dart';
 import 'package:mobile_app/core/utils/result.dart';
 import 'package:mobile_app/features/cache/small_photo_cache.dart';
+import 'package:mobile_app/features/slideshow/domain/rotation_swap.dart';
 import 'package:mobile_app/features/sources/domain/media_type.dart';
 import 'package:mobile_app/features/sources/domain/photo_item.dart';
 import 'package:mobile_app/features/sources/mock/mock_photo_source.dart';
@@ -134,9 +135,11 @@ void main() {
         isFalse);
   });
 
-  test('without evictToFit a full cache throws before the download and keeps '
+  test(
+      'without evictToFit a full cache throws before the download and keeps '
       'every copy', () async {
-    final old = await _copy(cacheDir, 'old.jpg', 1000, const Duration(hours: 4));
+    final old =
+        await _copy(cacheDir, 'old.jpg', 1000, const Duration(hours: 4));
     final cache = _ScalingCache(directory: () async => cacheDir);
     final source = _JpegSource(download);
 
@@ -188,5 +191,33 @@ void main() {
     expect(result, isNull);
     expect(await (await cache.fileFor(item)).exists(), isFalse);
     expect(old.existsSync(), isTrue);
+  });
+
+  test('a nearly full device downloads nothing', () async {
+    final cache = _ScalingCache(
+      directory: () async => cacheDir,
+      freeSpace: () async => minFreeStorageBytes - 1,
+    );
+    await expectLater(
+      cache.ensure(_JpegSource(download), _item('photo.jpg'),
+          cacheLimitBytes: 1000, evictToFit: false),
+      throwsA(isA<CacheLimitReachedException>()),
+    );
+    expect(cache.downloadedBytes, 0);
+  });
+
+  test('making room leaves the cache full, so downloading stops', () async {
+    const limit = 10000;
+    for (var i = 0; i < 93; i++) {
+      await _copy(cacheDir, 'old$i.jpg', 100, Duration(hours: 200 - i));
+    }
+    final cache = _ScalingCache(directory: () async => cacheDir);
+    for (var i = 0; i < 5; i++) {
+      await cache.ensure(_JpegSource(download), _item('new$i.jpg'),
+          cacheLimitBytes: limit);
+      final used = (await cache.usage(['dl'])).totalBytes;
+      expect(used, lessThanOrEqualTo(limit * cacheEvictShare));
+      expect(downloadsAllowed(cachedBytes: used, limitBytes: limit), isFalse);
+    }
   });
 }

@@ -64,8 +64,19 @@ List<T> nextReplacements<T>({
   return picked;
 }
 
+/// Share of `AppSettings.cacheLimitBytes` that is filled with photos. From here
+/// on nothing is downloaded any more, apart from the daily swap.
+const double cacheFullShare = 0.90;
+
+/// Share the cache may reach before old copies make room for new ones.
+///
+/// Higher than [cacheFullShare] on purpose: making room leaves the cache just
+/// below this level, which must still count as full. Otherwise a full cache
+/// would download and evict for ever, and the NAS could never sleep.
+const double cacheEvictShare = 0.92;
+
 /// Whether more photos may be downloaded: the cache holds [cachedBytes], below
-/// [limitBytes] (`AppSettings.cacheLimitBytes`). The cache limit is the only
-/// thing that stops the growth of the rotation pool.
+/// [cacheFullShare] of [limitBytes]. The cache limit is the only thing that
+/// stops the growth of the rotation pool.
 bool downloadsAllowed({required int cachedBytes, required int limitBytes}) =>
-    cachedBytes < limitBytes;
+    cachedBytes < limitBytes * cacheFullShare;

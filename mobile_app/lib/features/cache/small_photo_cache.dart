@@ -14,6 +14,7 @@ import '../../core/utils/debug_trace.dart';
 import '../../services/cache/image_cache_manager.dart';
 import '../settings/domain/app_settings.dart';
 import '../settings/state/settings_providers.dart';
+import '../slideshow/domain/rotation_swap.dart';
 import '../sources/domain/media_type.dart';
 import '../sources/domain/photo_item.dart';
 import '../sources/domain/photo_source.dart';
@@ -77,13 +78,20 @@ class SmallPhotoCache {
   SmallPhotoCache({
     required Future<Directory> Function() directory,
     Future<int> Function()? freeSpace,
+    Future<int> Function()? reserve,
   })  : _directory = directory,
+        _reserve = reserve ?? defaultGetReserveBytes,
         _freeSpace = freeSpace ?? defaultGetFreeDiskSpaceBytes;
 
   final Future<Directory> Function() _directory;
 
   /// Free device storage in bytes. Injected by tests.
   final Future<int> Function() _freeSpace;
+
+  /// Storage that must stay free on the device. Injected by tests.
+  final Future<int> Function() _reserve;
+
+  bool _lowStorageLogged = false;
 
   /// Copies modified within this window may be on screen, so they are never
   /// removed to make room.
@@ -128,9 +136,17 @@ class SmallPhotoCache {
   /// released.
   static const scaleTimeout = Duration(seconds: 45);
 
-  /// Longest side of a prepared copy in pixels, and its JPEG quality. Kept
-  /// modest so decoding and scaling stay light on weak devices.
-  static const scaleLongSide = 1600;
+  /// Length of the SHORT side of a prepared copy: the scaler shrinks a photo
+  /// until one of its sides reaches this value. Three quarters of the screen's
+  /// long side, so a 4:3 photo fills the width of the screen (960 on a 1280
+  /// wide tablet, copy 1280x960). At most 1600, to stay light on weak devices.
+  static int get scaleShortSide {
+    final views = ui.PlatformDispatcher.instance.views;
+    final long = views.isEmpty ? 0.0 : views.first.physicalSize.longestSide;
+    return long == 0 ? 1600 : (long * 0.75).round().clamp(720, 1600);
+  }
+
+  /// JPEG quality of a prepared copy.
   static const jpegQuality = 85;
 
   Future<T> _serial<T>(Future<T> Function() job) {
@@ -289,11 +305,16 @@ class SmallPhotoCache {
     return names;
   }
 
-  /// `true` when the device has at least [minFreeStorageBytes] free. Logs one
-  /// line when it does not.
+  /// `true` when the device keeps its free reserve (10 %, at least
+  /// [minFreeStorageBytes]). Logs one line when that stops being the case.
   Future<bool> _hasFreeStorage() async {
     final free = await _freeSpace();
-    if (free >= minFreeStorageBytes) return true;
+    if (free >= await _reserve()) {
+      _lowStorageLogged = false;
+      return true;
+    }
+    if (_lowStorageLogged) return false;
+    _lowStorageLogged = true;
     logRecoverableError(
       'Small copy skipped, only ${free ~/ (1024 * 1024)} MB free on the device',
     );
@@ -539,7 +560,14 @@ class SmallPhotoCache {
     // no bandwidth is spent on a copy that could not be kept.
     if (cacheLimitBytes != null && !evictToFit) {
       final used = (await _cachedEntries()).fold(0, (sum, e) => sum + e.size);
-      if (used >= cacheLimitBytes) throw const CacheLimitReachedException();
+      if (!downloadsAllowed(cachedBytes: used, limitBytes: cacheLimitBytes)) {
+        throw const CacheLimitReachedException();
+      }
+    }
+    // The same for a device that is nearly full.
+    if (!await _hasFreeStorage()) {
+      if (!evictToFit) throw const CacheLimitReachedException();
+      return null;
     }
     try {
       var full = (await source.fetchToCache(item)).valueOrNull;
@@ -620,7 +648,8 @@ class SmallPhotoCache {
         // final name. A skipped copy is retried later, like a failed download.
         if (!await _hasFreeStorage()) return null;
         if (cacheLimitBytes != null) {
-          final room = cacheLimitBytes - await small.length();
+          final room = (cacheLimitBytes * cacheEvictShare).floor() -
+              await small.length();
           final fits = evictToFit
               ? await _evictUntil(room, keep: small)
               : (await _cachedEntries(except: small))
@@ -890,10 +919,9 @@ class SmallPhotoCache {
       final result = await FlutterImageCompress.compressAndGetFile(
         full.path,
         temp.path,
-        // Sized for a full-screen tablet (about 1.6K); larger originals are
-        // scaled down, smaller ones stay as they are. Keeps storage small.
-        minWidth: scaleLongSide,
-        minHeight: scaleLongSide,
+        // Larger originals are scaled down, smaller ones stay as they are.
+        minWidth: scaleShortSide,
+        minHeight: scaleShortSide,
         quality: jpegQuality,
       );
       if (result != null) {

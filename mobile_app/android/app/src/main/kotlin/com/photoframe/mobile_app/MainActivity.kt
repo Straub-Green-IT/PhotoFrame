@@ -52,7 +52,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, diskSpaceChannel)
             .setMethodCallHandler { call, result ->
-                if (call.method == "getFreeBytes") {
+                if (call.method == "getFreeBytes" || call.method == "getTotalBytes") {
                     val path = call.argument<String>("path")
                     if (path == null) {
                         result.error("INVALID_ARGUMENT", "Missing 'path' argument", null)
@@ -60,8 +60,10 @@ class MainActivity : FlutterActivity() {
                     }
                     try {
                         val stat = StatFs(path)
-                        val freeBytes = stat.availableBlocksLong * stat.blockSizeLong
-                        result.success(freeBytes)
+                        result.success(
+                            if (call.method == "getTotalBytes") stat.totalBytes
+                            else stat.availableBytes
+                        )
                     } catch (e: Exception) {
                         result.error("STATFS_FAILED", e.message, null)
                     }

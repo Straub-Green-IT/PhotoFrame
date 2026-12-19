@@ -483,6 +483,8 @@ bool reportPhotoProblem(
   DateTime? now,
 }) {
   if (!_errorReportingEnabled) return false;
+  // Demo photos are no real files (Google's test devices show them).
+  if (details['source'] == 'mock') return false;
   final at = now ?? DateTime.now();
   final last = _lastPhotoProblem[kind];
   if (last != null && at.difference(last) < _photoProblemInterval) {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../domain/favorites_store.dart';
+import '../domain/hidden_photos_store.dart';
 
 /// Provides a single, app-wide [FavoritesStore] instance. It is loaded
 /// eagerly (fire-and-forget) as soon as the provider is first read; UI code
@@ -22,6 +23,14 @@ final ChangeNotifierProvider<FavoritesStore> favoritesStoreProvider =
   final store = FavoritesStore();
   // Fire-and-forget: `ref.onDispose`-safe because `load()` only touches the
   // store's own fields/notifyListeners, never `ref` itself.
+  unawaited(store.load());
+  return store;
+});
+
+/// The photos hidden with "never show again".
+final ChangeNotifierProvider<HiddenPhotosStore> hiddenPhotosStoreProvider =
+    ChangeNotifierProvider<HiddenPhotosStore>((ref) {
+  final store = HiddenPhotosStore();
   unawaited(store.load());
   return store;
 });

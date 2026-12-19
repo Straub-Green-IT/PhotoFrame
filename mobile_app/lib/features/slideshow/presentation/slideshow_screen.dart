@@ -13,6 +13,7 @@ import '../../../core/observability/error_reporter.dart';
 import '../../../core/utils/app_log.dart';
 import '../../../core/utils/cancellation_token.dart';
 import '../../../core/utils/result.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../services/ambient/ambient_dim_controller.dart';
 import '../../../services/ambient/ambient_light_source.dart';
 import '../../../services/kiosk/kiosk_mode_controller.dart';
@@ -33,6 +34,7 @@ import '../../sources/domain/photo_source.dart';
 import '../../sources/state/source_stats.dart';
 import '../../sources/state/sources_providers.dart';
 import '../domain/always_on_controller.dart';
+import '../domain/burst.dart';
 import '../domain/daily_selection.dart';
 import '../domain/effective_visual_settings.dart';
 import '../domain/night_schedule.dart';
@@ -508,7 +510,10 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
                 if (!isScreenshot(i)) i
             ]
           : items,
-      PlaylistFilter(favoritesOnly: settings.favoritesOnlyMode),
+      PlaylistFilter(
+        favoritesOnly: settings.favoritesOnlyMode,
+        excludeIds: ref.read(hiddenPhotosStoreProvider).ids,
+      ),
       stableIdOf: (item) => item.stableId,
       takenAtOf: (item) => item.takenAt,
       isFavorite: favorites.isFavorite,
@@ -1370,6 +1375,10 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
         config: settings.toSlideshowConfig(),
         isCached: _isCachedEntry,
         prepare: _prepareSlide,
+        similar: (a, b) {
+          final x = _itemsByKey[a.key], y = _itemsByKey[b.key];
+          return x != null && y != null && sameBurst(x, y);
+        },
       );
       await engine.start();
       if (!mounted) {
@@ -1438,6 +1447,30 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
     if (mounted && opacity != _sensorDimOpacity) {
       setState(() => _sensorDimOpacity = opacity);
     }
+  }
+
+  /// "Never show again": the photo leaves the rotation at once and stays out.
+  Future<void> _hideCurrent() async {
+    final engine = _engine, pool = _pool, item = engine?.currentItem;
+    if (engine == null || pool == null || item == null) return;
+    final store = ref.read(hiddenPhotosStoreProvider);
+    await store.hide(item.stableId);
+    pool.remove(item.sourceId, item.id);
+    _itemsByKey.remove(_keyOf(item));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(AppLocalizations.of(context).photoHidden),
+      action: SnackBarAction(
+        label: AppLocalizations.of(context).photoHiddenUndo,
+        onPressed: () => unawaited(store.show(item.stableId)),
+      ),
+    ));
+    if (pool.entries.isEmpty) {
+      setState(() {});
+      return;
+    }
+    engine.refreshPool(pool);
+    _next();
   }
 
   void _togglePause() {
@@ -1722,6 +1755,7 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
         onHome: () => context.go('/'),
         isFavorite: engine.currentItem != null &&
             favorites.isFavorite(engine.currentItem!.stableId),
+        onHide: _hideCurrent,
         onToggleFavorite: engine.currentItem == null
             ? null
             : () => favorites.toggleFavorite(engine.currentItem!.stableId),

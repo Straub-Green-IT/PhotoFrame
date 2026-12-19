@@ -31,6 +31,7 @@ class TouchControlOverlay extends StatefulWidget {
     this.onPrevious,
     this.isFavorite = false,
     this.onToggleFavorite,
+    this.onHide,
   });
 
   final Widget child;
@@ -54,6 +55,9 @@ class TouchControlOverlay extends StatefulWidget {
   /// case double-tap/the favorite button fall back to an acknowledgement
   /// message instead of doing nothing silently.
   final VoidCallback? onToggleFavorite;
+
+  /// "Never show this photo again".
+  final VoidCallback? onHide;
 
   @override
   State<TouchControlOverlay> createState() => _TouchControlOverlayState();
@@ -132,6 +136,7 @@ class _TouchControlOverlayState extends State<TouchControlOverlay> {
                 onShowInfo: widget.onShowInfo,
                 isFavorite: widget.isFavorite,
                 onToggleFavorite: () => _toggleFavorite(context),
+                onHide: widget.onHide,
                 onOpenSettings: widget.onOpenSettings,
                 onHome: widget.onHome,
               ),
@@ -151,6 +156,7 @@ class _ControlBar extends StatelessWidget {
     required this.isFavorite,
     required this.onToggleFavorite,
     required this.onOpenSettings,
+    this.onHide,
     this.onHome,
   });
 
@@ -162,6 +168,7 @@ class _ControlBar extends StatelessWidget {
   final VoidCallback onShowInfo;
   final bool isFavorite;
   final VoidCallback onToggleFavorite;
+  final VoidCallback? onHide;
 
   @override
   Widget build(BuildContext context) {
@@ -197,6 +204,13 @@ class _ControlBar extends StatelessWidget {
                     ? l10n.overlayFavoriteRemove
                     : l10n.overlayFavoriteAdd,
               ),
+              if (onHide != null)
+                IconButton(
+                  icon: const Icon(Icons.visibility_off_outlined,
+                      color: Colors.white),
+                  onPressed: onHide,
+                  tooltip: l10n.overlayHidePhoto,
+                ),
               IconButton(
                 icon: const Icon(Icons.info_outline, color: Colors.white),
                 onPressed: onShowInfo,

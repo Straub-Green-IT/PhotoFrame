@@ -28,7 +28,7 @@ void main() {
     final file = await cache.fileFor(item);
     await file.writeAsBytes([1, 2, 3]);
 
-    expect(await cache.existingFileNames(),
-        {SmallPhotoCache.fileNameFor(item)});
+    expect(
+        await cache.existingFileNames(), {SmallPhotoCache.fileNameFor(item)});
   });
 }

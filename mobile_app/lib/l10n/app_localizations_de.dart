@@ -747,4 +747,25 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get homeNasOnceADay => 'kann aus sein, einmal am Tag einschalten';
+
+  @override
+  String get overlayHidePhoto => 'Dieses Foto nie mehr zeigen';
+
+  @override
+  String get photoHidden => 'Foto wird nicht mehr gezeigt';
+
+  @override
+  String get photoHiddenUndo => 'Rückgängig';
+
+  @override
+  String hiddenPhotosTitle(int count) {
+    return 'Ausgeblendete Fotos: $count';
+  }
+
+  @override
+  String get hiddenPhotosSubtitle =>
+      'In der Diashow antippen und „Nie mehr zeigen“ wählen.';
+
+  @override
+  String get hiddenPhotosShowAll => 'Alle wieder zeigen';
 }

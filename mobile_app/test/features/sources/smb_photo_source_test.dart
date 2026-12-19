@@ -163,12 +163,13 @@ void main() {
 
       expect(results, hasLength(1));
       expect(results.single.failureOrNull, isA<Timeout>());
-      verify(() => fake.transport.close()).called(1);
+      // One retry on a fresh connection, which fails as well.
+      verify(() => fake.transport.close()).called(2);
 
       // The next crawl must reconnect instead of reusing the dead socket.
       when(() => fake.connect.file(any())).thenAnswer((_) async => fake.folder);
       await source.listImages(_root).toList();
-      expect(connectCount, 2);
+      expect(connectCount, 3);
       await source.dispose();
     });
 
@@ -187,7 +188,8 @@ void main() {
 
       expect(results, hasLength(1));
       expect(results.single.failureOrNull, isA<NetworkError>());
-      verify(() => fake.transport.close()).called(1);
+      // One retry on a fresh connection, which fails as well.
+      verify(() => fake.transport.close()).called(2);
       await source.dispose();
     });
 
@@ -206,7 +208,35 @@ void main() {
       final results = await source.listFolders().toList();
 
       expect(results.single.failureOrNull, isA<Timeout>());
-      verify(() => fake.transport.close()).called(1);
+      // One retry on a fresh connection, which fails as well.
+      verify(() => fake.transport.close()).called(2);
+      await source.dispose();
+    });
+
+    test('a folder that fails once is read again on a fresh connection',
+        () async {
+      final broken = _Fake();
+      final healthy = _Fake();
+      when(() => broken.connect.listFiles(any()))
+          .thenThrow(StateError('connection reset'));
+      final photo = _MockSmbFile();
+      when(() => photo.name).thenReturn('a.jpg');
+      when(() => photo.isDirectory()).thenReturn(false);
+      when(() => photo.size).thenReturn(4);
+      when(() => photo.lastModified).thenReturn(0);
+      when(() => healthy.connect.listFiles(any()))
+          .thenAnswer((_) async => [photo]);
+      var connects = 0;
+      final source = SmbPhotoSource(
+        id: 'smb1',
+        config: _config,
+        connector: (_) async =>
+            connects++ == 0 ? broken.connect : healthy.connect,
+      );
+
+      final results = await source.listImages(_root).toList();
+
+      expect(results.single.valueOrNull?.name, 'a.jpg');
       await source.dispose();
     });
   });

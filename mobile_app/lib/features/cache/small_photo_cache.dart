@@ -8,6 +8,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/observability/error_reporter.dart';
 import '../../core/utils/app_log.dart';
 import '../../core/utils/debug_trace.dart';
 import '../../services/cache/image_cache_manager.dart';
@@ -392,6 +393,11 @@ class SmallPhotoCache {
       }
     } catch (_) {}
     _verified.remove(file.path);
+    // A prepared copy that is cut off or does not decode: the cause of a photo
+    // that shows only half.
+    reportPhotoProblem('small_copy_damaged', {
+      'bytes': await file.length().catchError((_) => -1),
+    });
     try {
       if (await file.exists()) await file.delete();
     } catch (_) {}
@@ -535,11 +541,26 @@ class SmallPhotoCache {
       await _countDownload(source, full);
       // A download that is cut off (network share hiccup) must never become a
       // small copy: check it is complete, and try once more if not.
-      if (full != null && !await looksComplete(full, 0)) {
+      // Immich delivers a preview, smaller than the size it reports.
+      final original = source.type != SourceType.immich;
+      Future<bool> complete(File f, int attempt) async {
+        if (await looksComplete(f, item.size, downloadIsOriginal: original)) {
+          return true;
+        }
+        reportPhotoProblem('download_incomplete', {
+          'source': source.type.name,
+          'bytes': await f.length().catchError((_) => -1),
+          'expected': item.size,
+          'attempt': attempt,
+        });
+        return false;
+      }
+
+      if (full != null && !await complete(full, 1)) {
         await deleteIfTemp(full);
         full = (await source.fetchToCache(item)).valueOrNull;
         await _countDownload(source, full);
-        if (full != null && !await looksComplete(full, 0)) {
+        if (full != null && !await complete(full, 2)) {
           await deleteIfTemp(full);
           return null;
         }
@@ -568,7 +589,13 @@ class SmallPhotoCache {
         // Panoramas are not scaled: the native scaler damages parts of very
         // wide or very tall images, and the colour check cannot see that.
         // They are shown as the original instead.
-        final w = item.width, h = item.height;
+        // Most sources do not report the size, so it is read from the file.
+        var w = item.width, h = item.height;
+        if (w == null || h == null) {
+          final size = await imageSize(download);
+          w = size?.$1;
+          h = size?.$2;
+        }
         if (w != null && h != null && h > 0 && w > 0) {
           final ratio = w / h;
           if (ratio > 2.5 || ratio < 0.4) {
@@ -676,6 +703,84 @@ class SmallPhotoCache {
     return jpeg || png;
   }
 
+  /// Offset behind the header of the first scan (the start of the picture
+  /// data), or 0 when the segments cannot be read (then the whole file is
+  /// searched, as before).
+  static Future<int> _scanStart(RandomAccessFile raf, int length) async {
+    var pos = 2;
+    for (var i = 0; i < 64 && pos + 4 <= length; i++) {
+      await raf.setPosition(pos);
+      final h = await raf.read(4);
+      if (h.length < 4 || h[0] != 0xFF) return 0;
+      final marker = h[1];
+      if (marker == 0xFF) {
+        pos += 1; // fill byte
+        continue;
+      }
+      if (marker == 0xD9) return 0;
+      if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
+        pos += 2; // no length
+        continue;
+      }
+      final segment = (h[2] << 8) | h[3];
+      if (segment < 2) return 0;
+      if (marker == 0xDA) return pos + 2 + segment;
+      pos += 2 + segment;
+    }
+    return 0;
+  }
+
+  /// Width and height of a JPEG or PNG from its header, or `null` when they
+  /// cannot be read. Most sources do not report the size of a photo.
+  static Future<(int, int)?> imageSize(File file) async {
+    try {
+      final raf = await file.open();
+      try {
+        final length = await raf.length();
+        final head = await raf.read(24);
+        if (head.length >= 24 && head[0] == 0x89 && head[1] == 0x50) {
+          int be(int o) =>
+              (head[o] << 24) |
+              (head[o + 1] << 16) |
+              (head[o + 2] << 8) |
+              head[o + 3];
+          return (be(16), be(20));
+        }
+        if (head.length < 4 || head[0] != 0xFF || head[1] != 0xD8) return null;
+        var pos = 2;
+        for (var i = 0; i < 64 && pos + 9 <= length; i++) {
+          await raf.setPosition(pos);
+          final h = await raf.read(9);
+          if (h.length < 9 || h[0] != 0xFF) return null;
+          final marker = h[1];
+          if (marker == 0xFF) {
+            pos += 1;
+            continue;
+          }
+          if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
+            pos += 2;
+            continue;
+          }
+          // SOF0..SOF15 except DHT (C4), JPG (C8) and DAC (CC).
+          if (marker >= 0xC0 &&
+              marker <= 0xCF &&
+              marker != 0xC4 &&
+              marker != 0xC8 &&
+              marker != 0xCC) {
+            final height = (h[5] << 8) | h[6];
+            final width = (h[7] << 8) | h[8];
+            return (width, height);
+          }
+          if (marker == 0xDA || marker == 0xD9) return null;
+          pos += 2 + ((h[2] << 8) | h[3]);
+        }
+      } finally {
+        await raf.close();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Adds the size of [file], as returned by [PhotoSource.fetchToCache], to
   /// [downloadedBytes]. Local folder sources return the original file, which
   /// was not downloaded, so they add nothing. A file whose length cannot be
@@ -743,9 +848,13 @@ class SmallPhotoCache {
     int length,
   ) async {
     const chunk = 64 * 1024;
+    // The EXIF thumbnail is a JPEG of its own and has an end marker, so a cut
+    // photo would pass if the search started at the top. It starts after the
+    // headers of the real picture.
+    final first = await _scanStart(raf, length);
     var end = length;
-    while (end > 0) {
-      final start = end > chunk ? end - chunk : 0;
+    while (end > first) {
+      final start = end - first > chunk ? end - chunk : first;
       // One byte past [end] is read as well, so a marker split at the chunk
       // border is found.
       final stop = end < length ? end + 1 : end;
@@ -792,6 +901,9 @@ class SmallPhotoCache {
           DebugTrace.event('cache', 'native scale end $name ok');
         } else {
           colourRejected = true;
+          reportPhotoProblem('scale_rejected', {
+            'bytes': await full.length().catchError((_) => -1),
+          });
           DebugTrace.event('cache', 'native scale end $name colour rejected');
         }
       } else {

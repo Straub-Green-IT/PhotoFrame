@@ -42,9 +42,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// Pending re-read of the cache counters (see the listener in build).
   Timer? _countersTimer;
 
+  /// Keeps the counters current while the start screen is open, e.g. when the
+  /// slideshow downloaded photos before the user came back.
+  Timer? _liveTimer;
+
   @override
   void initState() {
     super.initState();
+    _liveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted) return;
+      ref.invalidate(smallPhotoCacheUsageProvider);
+      ref.invalidate(preparedCountProvider);
+      ref.invalidate(rawDownloadCountProvider);
+    });
     _worker = ref.read(smallPhotoWorkerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     // Once, after the first frame: not on every rebuild.
@@ -57,6 +67,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _countersTimer?.cancel();
+    _liveTimer?.cancel();
     if (_startedRun) _worker.stop();
     super.dispose();
   }
@@ -69,6 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (state != AppLifecycleState.resumed) return;
     ref.invalidate(smallPhotoCacheUsageProvider);
     ref.invalidate(preparedCountProvider);
+    ref.invalidate(rawDownloadCountProvider);
   }
 
   /// Starts the preparation of the photos that have no small copy yet, when
@@ -129,6 +141,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // is not re-scanned on every build: that would scan the cache folder on
     // each worker status tick.
     final usage = ref.watch(smallPhotoCacheUsageProvider);
+    final raw = ref.watch(rawDownloadCountProvider);
     // The counters move while photos are prepared. Finished photos re-read the
     // cache folder and the prepared count at most every 5 s: the timer fires
     // after all photos of its window, so the last one is always counted.
@@ -198,11 +211,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   _StatusRow(
                     icon: Icons.download_done_outlined,
                     label: l10n.homeDownloadedStatus,
-                    // The photos on disk in the small-photo cache: every photo
-                    // that was downloaded and scaled, across all sources.
+                    // Small copies on disk plus the originals the slideshow has
+                    // downloaded right now (preparation off).
                     value: usage.value == null
                         ? '…'
-                        : l10n.homeDownloadedCount(usage.value!.count),
+                        : l10n.homeDownloadedCount(
+                            usage.value!.count + (raw.value ?? 0)),
                   ),
                   // The daily swap, without the pool size: the pool lives in
                   // the slideshow, so only the percent is known here.

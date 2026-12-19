@@ -175,10 +175,15 @@ class SmallPhotoCache {
   }
 
   /// Name of the folder used before colours were checked (see above).
-  // The live folder is 'small_photos_v3'. Older folders are removed; listing
+  // The live folder is 'small_photos_v4' (v3 holds copies made from garbled SMB
+  // downloads). Older folders are removed; listing
   // the live folder here would delete the whole cache on every start.
-  static const legacyDirectoryNames = ['small_photos', 'small_photos_v2'];
-  static const liveDirectoryName = 'small_photos_v3';
+  static const legacyDirectoryNames = [
+    'small_photos',
+    'small_photos_v2',
+    'small_photos_v3',
+  ];
+  static const liveDirectoryName = 'small_photos_v4';
 
   /// Removes every prepared copy so they are created again.
   Future<void> clear() async {

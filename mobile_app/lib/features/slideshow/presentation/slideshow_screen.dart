@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/observability/error_reporter.dart';
 import '../../../core/utils/app_log.dart';
 import '../../../core/utils/cancellation_token.dart';
 import '../../../core/utils/result.dart';
@@ -949,6 +950,69 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
 
   void _markFileReady(PhotoItem item) => _cachedKeys.add(_keyOf(item));
 
+  /// The photo loaded last by [_prepareSlide], handed to its slide.
+  (String, File)? _readySlide;
+
+  /// Longest wait for one photo before another one is tried. The download goes
+  /// on, so the photo is ready on a later turn.
+  static const _slideLoadLimit = Duration(seconds: 45);
+
+  /// Downloads, checks and decodes [item] before the slideshow switches to it,
+  /// so a slide never starts with a placeholder.
+  Future<bool> _prepareSlide(PhotoItem item) async {
+    final source = _sourcesById[item.sourceId];
+    // Mock photos are placeholders by design and never decode.
+    if (source == null || source.type == SourceType.mock) return true;
+    try {
+      return await _loadSlide(item, source).timeout(_slideLoadLimit);
+    } catch (e) {
+      _cachedKeys.remove(_keyOf(item));
+      reportPhotoProblem('slide_not_ready', {
+        'source': source.type.name,
+        'error': e.runtimeType.toString(),
+        'size': item.size,
+      });
+      return false;
+    }
+  }
+
+  Future<bool> _loadSlide(PhotoItem item, PhotoSource source) async {
+    final outcome = await resolveSlideFile(ref, item, source);
+    final file = outcome.result.valueOrNull;
+    if (!mounted) return false;
+    if (file == null) {
+      _cachedKeys.remove(_keyOf(item));
+      if (!outcome.notPreparedYet) {
+        reportPhotoProblem('photo_unavailable', {
+          'source': source.type.name,
+          'failure': outcome.result.failureOrNull?.runtimeType.toString(),
+          'message': outcome.result.failureOrNull?.message,
+          'size': item.size,
+        });
+      }
+      return false;
+    }
+    Object? error;
+    for (final backdrop in [true, false]) {
+      if (!mounted) return false;
+      await precacheImage(
+          slideImage(context, file, backdrop: backdrop), context,
+          onError: (e, _) => error = e);
+    }
+    if (error != null) {
+      _cachedKeys.remove(_keyOf(item));
+      reportPhotoProblem('decode_failed', {
+        'source': source.type.name,
+        'error': error.runtimeType.toString(),
+        'size': item.size,
+      });
+      return false;
+    }
+    _readySlide = (_keyOf(item), file);
+    _markFileReady(item);
+    return true;
+  }
+
   /// Adds [item] to [_cachedKeys] when its prepared copy exists. Only file
   /// checks run here. Results from an earlier build (see [_cacheEpoch]) are
   /// dropped.
@@ -1200,6 +1264,7 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
             _itemsByKey['${entry.sourceId}::${entry.itemId}'],
         config: settings.toSlideshowConfig(),
         isCached: _isCachedEntry,
+        prepare: _prepareSlide,
       );
       await engine.start();
       if (!mounted) {
@@ -1587,6 +1652,9 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
                         onUnavailable: (reason) =>
                             _skipUnavailable(item, reason),
                         onFileReady: _markFileReady,
+                        readyFile: _readySlide?.$1 == _keyOf(item)
+                            ? _readySlide?.$2
+                            : null,
                       );
             if (item != null && effective.kenBurnsEnabled) {
               slide = KenBurnsEffect(

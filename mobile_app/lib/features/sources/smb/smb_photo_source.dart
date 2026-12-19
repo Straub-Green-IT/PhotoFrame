@@ -21,6 +21,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:smb_connect/smb_connect.dart';
 
@@ -600,7 +601,10 @@ class SmbPhotoSource implements PhotoSource {
       var written = 0;
       await for (final chunk in stream.timeout(_stepTimeout)) {
         token?.throwIfCancelled();
-        sink.add(chunk);
+        // Copied: smb_connect reuses one buffer for every chunk, and the sink
+        // writes later. Without the copy the next chunk overwrites the data
+        // before it is on disk: right length, garbled photo.
+        sink.add(Uint8List.fromList(chunk));
         _markUsed(connect);
         written += chunk.length;
       }
@@ -608,8 +612,9 @@ class SmbPhotoSource implements PhotoSource {
       await sink.close();
       sink = null;
 
-      if (written < remoteFile.size) {
-        // The stream ended early without an error: treat it as a failed read.
+      if (written != remoteFile.size) {
+        // Too short: the stream ended early without an error. Too long: after a
+        // failed read smb_connect still emits a full chunk of old data.
         _dropBrokenConnection(connect);
         await _discardPartial(null, partFile);
         return Result.err(

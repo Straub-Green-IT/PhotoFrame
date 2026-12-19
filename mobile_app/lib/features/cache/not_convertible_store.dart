@@ -15,8 +15,9 @@ class NotConvertibleStore {
   NotConvertibleStore({required Future<SharedPreferences> Function() prefs})
       : _prefs = prefs;
 
-  /// Key of the string list in `shared_preferences`.
-  static const prefsKey = 'not_convertible_stable_ids_v1';
+  /// Key of the string list in `shared_preferences`. v1 also holds good photos
+  /// that were rejected because their SMB download was garbled.
+  static const prefsKey = 'not_convertible_stable_ids_v2';
 
   final Future<SharedPreferences> Function() _prefs;
 

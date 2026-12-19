@@ -30,6 +30,102 @@ enum SlideUnavailableReason {
   unreadable,
 }
 
+/// A prepared small file wins over a fresh download (see SmallPhotoCache).
+Future<({Result<File> result, bool notPreparedYet})> resolveSlideFile(
+  WidgetRef ref,
+  PhotoItem item,
+  PhotoSource source,
+) async {
+  // The file is checked again every time before it is shown; a damaged one
+  // is deleted and prepared again.
+  final cache = ref.read(smallPhotoCacheProvider);
+  final hadFile = await cache.existing(item) != null;
+  final small = await cache.verifiedExisting(item);
+  if (small != null) {
+    return (result: Result<File>.ok(small), notPreparedYet: false);
+  }
+  // Wait for the settings instead of reading `.value`, which is still null on
+  // the first frame and would wrongly fall back to the default.
+  final settings = await ref
+      .read(settingsProvider.future)
+      .catchError((Object _) => const AppSettings());
+  // A photo that cannot be scaled never gets a small copy: its original is
+  // shown instead, and it is not prepared again.
+  final notConvertible =
+      await ref.read(notConvertibleStoreProvider).contains(item.stableId);
+  // Re-preparing a damaged copy is a preparation job, so it is skipped while
+  // preparation is off.
+  if (hadFile && settings.preparationEnabled && !notConvertible) {
+    unawaited(ref
+        .read(smallPhotoWorkerProvider.notifier)
+        .reprepare(item, source)
+        .then<void>((_) {}, onError: (Object _) {}));
+  }
+  // Raw downloads can be damaged (truncated or garbled), so by default only
+  // checked small copies are shown; the photo is skipped until one exists.
+  // With preparation off, the raw download is shown instead.
+  if (settings.onlyPreparedRuleActive && !notConvertible) {
+    return (
+      result: Result<File>.err(
+          const NotFound('Verkleinerte Kopie noch nicht fertig')),
+      notPreparedYet: true,
+    );
+  }
+  // The raw download is the original file, so it must be complete: a
+  // truncated one would decode only partly (the rest is garbage on screen).
+  // It is checked with the same rule as the small copies, against the size
+  // the source reported. A photo without that proof is never shown.
+  final fetched = await source.fetchToCache(item);
+  final file = fetched.valueOrNull;
+  if (file == null) {
+    return (result: fetched, notPreparedYet: false);
+  }
+  final complete = await SmallPhotoCache.looksComplete(
+    file,
+    item.size,
+    // Immich delivers a preview, smaller than the original.
+    downloadIsOriginal: source.type != SourceType.immich,
+  );
+  if (!complete) {
+    reportPhotoProblem('raw_incomplete', {
+      'source': source.type.name,
+      'bytes': await file.length().catchError((_) => -1),
+      'expected': item.size,
+    });
+    await cache.deleteIfTemp(file);
+    return (
+      result: Result<File>.err(
+          const NetworkError('Heruntergeladene Datei ist unvollständig')),
+      notPreparedYet: false,
+    );
+  }
+  return (result: fetched, notPreparedYet: false);
+}
+
+/// The decoded image of a slide. The slideshow loads it ahead with the same
+/// provider, so the slide finds it in the image cache.
+///
+/// Decoded at screen resolution instead of full camera size: a 12 MP photo
+/// otherwise takes ~48 MB of memory. Most sources do not report the photo size,
+/// so both sides are limited to the screen's long side. The [backdrop] is
+/// decoded very small, the blur hides the detail.
+ImageProvider slideImage(
+  BuildContext context,
+  File file, {
+  bool backdrop = false,
+}) {
+  final side = (MediaQuery.sizeOf(context).longestSide *
+          MediaQuery.devicePixelRatioOf(context) /
+          (backdrop ? 8 : 1))
+      .round();
+  return ResizeImage(
+    FileImage(file),
+    width: side,
+    height: side,
+    policy: ResizeImagePolicy.fit,
+  );
+}
+
 /// Renders one [PhotoItem] according to the configured [DisplayMode].
 ///
 /// Fetches the real image bytes via `source.fetchToCache(item)` and decodes
@@ -50,7 +146,12 @@ class SlideRenderer extends ConsumerStatefulWidget {
     required this.displayMode,
     this.onUnavailable,
     this.onFileReady,
+    this.readyFile,
   });
+
+  /// The checked file of [item] when the slideshow has loaded it already; it is
+  /// then shown at once.
+  final File? readyFile;
 
   /// Called when the photo cannot be shown, so the slideshow can skip it. Not
   /// called for a result that arrives after the widget has moved on to another
@@ -97,7 +198,13 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
     // real photos and matches the app's current "resolve on demand" state
     // elsewhere in the engine.
     final requested = widget.item;
-    _fileFuture = _resolve().then<File?>((outcome) {
+    final ready = widget.readyFile;
+    if (ready != null) {
+      _fileFuture = SynchronousFuture<File?>(ready);
+      return;
+    }
+    _fileFuture =
+        resolveSlideFile(ref, requested, widget.source).then<File?>((outcome) {
       final file = outcome.result.valueOrNull;
       // A late result for an item that is no longer shown must neither change
       // this slide nor skip the item that is shown now.
@@ -133,80 +240,15 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
     });
   }
 
-  /// A prepared small file wins over a fresh download (see SmallPhotoCache).
-  Future<({Result<File> result, bool notPreparedYet})> _resolve() async {
-    // The file is checked again every time before it is shown; a damaged one
-    // is deleted and prepared again.
-    final cache = ref.read(smallPhotoCacheProvider);
-    final hadFile = await cache.existing(widget.item) != null;
-    final small = await cache.verifiedExisting(widget.item);
-    if (small != null) {
-      return (result: Result<File>.ok(small), notPreparedYet: false);
-    }
-    // Wait for the settings instead of reading `.value`, which is still null on
-    // the first frame and would wrongly fall back to the default.
-    final settings = await ref
-        .read(settingsProvider.future)
-        .catchError((Object _) => const AppSettings());
-    // A photo that cannot be scaled never gets a small copy: its original is
-    // shown instead, and it is not prepared again.
-    final notConvertible = await ref
-        .read(notConvertibleStoreProvider)
-        .contains(widget.item.stableId);
-    // Re-preparing a damaged copy is a preparation job, so it is skipped while
-    // preparation is off.
-    if (hadFile && settings.preparationEnabled && !notConvertible) {
-      unawaited(ref
-          .read(smallPhotoWorkerProvider.notifier)
-          .reprepare(widget.item, widget.source)
-          .then<void>((_) {}, onError: (Object _) {}));
-    }
-    // Raw downloads can be damaged (truncated or garbled), so by default only
-    // checked small copies are shown; the photo is skipped until one exists.
-    // With preparation off, the raw download is shown instead.
-    if (settings.onlyPreparedRuleActive && !notConvertible) {
-      return (
-        result: Result<File>.err(
-            const NotFound('Verkleinerte Kopie noch nicht fertig')),
-        notPreparedYet: true,
-      );
-    }
-    // The raw download is the original file, so it must be complete: a
-    // truncated one would decode only partly (the rest is garbage on screen).
-    // It is checked with the same rule as the small copies, against the size
-    // the source reported. A photo without that proof is never shown.
-    final fetched = await widget.source.fetchToCache(widget.item);
-    final file = fetched.valueOrNull;
-    if (file == null) {
-      return (result: fetched, notPreparedYet: false);
-    }
-    final complete = await SmallPhotoCache.looksComplete(
-      file,
-      widget.item.size,
-      // Immich delivers a preview, smaller than the original.
-      downloadIsOriginal: widget.source.type != SourceType.immich,
-    );
-    if (!complete) {
-      reportPhotoProblem('raw_incomplete', {
-        'source': widget.source.type.name,
-        'bytes': await file.length().catchError((_) => -1),
-        'expected': widget.item.size,
-      });
-      await cache.deleteIfTemp(file);
-      return (
-        result: Result<File>.err(
-            const NetworkError('Heruntergeladene Datei ist unvollständig')),
-        notPreparedYet: false,
-      );
-    }
-    return (result: fetched, notPreparedYet: false);
-  }
-
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<File?>(
       future: _fileFuture,
       builder: (context, snapshot) {
+        // Still loading: plain black, the placeholder is for failures only.
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const ColoredBox(color: Colors.black);
+        }
         final file = snapshot.data;
         switch (widget.displayMode) {
           case DisplayMode.contain:
@@ -242,7 +284,10 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
                 // ratio. A fixed box would shrink it to the photo's ratio.
                 SizedBox.expand(
                   child: _PhotoImage(
-                      item: widget.item, file: file, fit: BoxFit.contain),
+                      item: widget.item,
+                      file: file,
+                      error: _fetchError,
+                      fit: BoxFit.contain),
                 ),
               ],
             );
@@ -279,30 +324,15 @@ class _PhotoImage extends StatelessWidget {
     if (file == null) {
       return _PlaceholderBox(item: item, reason: error);
     }
-    // Decode at screen resolution instead of full camera size: a 12 MP photo
-    // otherwise takes ~48 MB of memory on the frame. A portrait photo is
-    // limited by the screen height, so it is decoded to that size instead of
-    // the width; otherwise it would be enlarged (and blurred) when shown.
-    final screen = MediaQuery.sizeOf(context);
-    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final l10n = AppLocalizations.of(context);
     final shown = file!;
-    // Most sources do not report the photo size, so both sides are limited to
-    // the screen's long side.
-    final side =
-        (screen.longestSide * devicePixelRatio / (backdrop ? 8 : 1)).round();
     DebugTrace.event(
       'slide',
       'image.file ${DebugTrace.baseName(shown.path)} '
-          'bytes=${DebugTrace.fileLength(shown)} decode=fit $side',
+          'bytes=${DebugTrace.fileLength(shown)} backdrop=$backdrop',
     );
     return Image(
-      image: ResizeImage(
-        FileImage(shown),
-        width: side,
-        height: side,
-        policy: ResizeImagePolicy.fit,
-      ),
+      image: slideImage(context, shown, backdrop: backdrop),
       fit: fit,
       // Already decoded at screen size, so mipmaps (the default quality makes
       // the GPU build them) only cost memory. glGenerateMipmap crashed the
@@ -312,7 +342,6 @@ class _PhotoImage extends StatelessWidget {
         reportPhotoProblem('decode_failed', {
           'error': err.runtimeType.toString(),
           'bytes': shown.existsSync() ? shown.lengthSync() : -1,
-          'decode': side,
           'backdrop': backdrop,
         });
         DebugTrace.event(

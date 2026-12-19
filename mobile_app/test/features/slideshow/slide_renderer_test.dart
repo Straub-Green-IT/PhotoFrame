@@ -53,7 +53,8 @@ class _RawAllowedSettings extends AppSettingsController {
 /// Default settings: only prepared small copies are shown.
 class _PreparationOnSettings extends AppSettingsController {
   @override
-  Future<AppSettings> build() async => const AppSettings(smallPhotoPreparation: true);
+  Future<AppSettings> build() async =>
+      const AppSettings(smallPhotoPreparation: true);
 }
 
 void main() {

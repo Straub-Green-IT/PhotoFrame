@@ -114,7 +114,8 @@ void main() {
   });
 
   group('SmbPhotoSource crawl timeouts', () {
-    test('a hanging directory listing yields a Timeout and drops the connection',
+    test(
+        'a hanging directory listing yields a Timeout and drops the connection',
         () async {
       final fake = _Fake();
       final hang = Completer<SmbFile>();
@@ -233,6 +234,39 @@ void main() {
           (_) async => Stream.value(Uint8List.fromList([1, 2, 3, 4])));
     }
 
+    test('chunks that share one buffer are written unchanged', () async {
+      // smb_connect yields the same buffer again and again.
+      const chunks = 2000, size = 4095;
+      Stream<Uint8List> reused() async* {
+        final buffer = Uint8List(size);
+        for (var i = 0; i < chunks; i++) {
+          buffer.fillRange(0, size, i % 251);
+          yield buffer;
+        }
+      }
+
+      final fake = _Fake();
+      when(() => fake.folder.isExists).thenReturn(true);
+      when(() => fake.folder.size).thenReturn(chunks * size);
+      when(() => fake.connect.openRead(any()))
+          .thenAnswer((_) async => reused());
+      final source = SmbPhotoSource(
+        id: 'smb1',
+        config: _config,
+        cacheDirectory: cache,
+        connector: (_) async => fake.connect,
+      );
+      final file = (await source.fetchToCache(item)).valueOrNull!;
+      final bytes = await file.readAsBytes();
+      expect(bytes.length, chunks * size);
+      var wrong = 0;
+      for (var i = 0; i < chunks; i++) {
+        if (bytes[i * size] != i % 251) wrong++;
+      }
+      expect(wrong, 0);
+      await source.dispose();
+    });
+
     test('a connection idle for 10 s is replaced by the next download',
         () async {
       final first = _Fake();
@@ -320,7 +354,8 @@ void main() {
       await source.dispose();
     });
 
-    test('a failure on both attempts returns an error and leaves no partial file',
+    test(
+        'a failure on both attempts returns an error and leaves no partial file',
         () async {
       final first = _Fake();
       final second = _Fake();
@@ -348,7 +383,8 @@ void main() {
       await source.dispose();
     });
 
-    test('a short read on both attempts returns an error and no file', () async {
+    test('a short read on both attempts returns an error and no file',
+        () async {
       final first = _Fake();
       final second = _Fake();
       serveShort(first);

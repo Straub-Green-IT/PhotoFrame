@@ -40,6 +40,7 @@ class SlideshowEngine {
     required ItemResolver resolveItem,
     SlideshowConfig config = const SlideshowConfig(),
     this.isCached,
+    this.prepare,
   })  : _pool = pool,
         _sources = sources,
         _resolveItem = resolveItem,
@@ -63,6 +64,21 @@ class SlideshowEngine {
   /// the pool, the next cached entry is shown instead. The skipped entry stays
   /// in the pool and is queued again, so it comes up later.
   final bool Function(PoolEntry entry)? isCached;
+
+  /// Loads a photo so that it can be shown without waiting; `false` when that
+  /// failed. The photo on screen stays until the next one is ready. Not used
+  /// for the first photo, there is nothing to keep showing then.
+  final Future<bool> Function(PhotoItem item)? prepare;
+
+  /// How many other photos are tried when one cannot be prepared, before the
+  /// current photo stays until the next tick.
+  static const _prepareAttempts = 3;
+
+  bool _advancing = false;
+  bool _disposed = false;
+
+  /// Raised by [showPrevious], so an advance that is still loading gives up.
+  int _navigation = 0;
 
   WorkingSetPool _pool;
   final Map<String, PhotoSource> _sources;
@@ -151,8 +167,9 @@ class SlideshowEngine {
   /// then advances every [SlideshowConfig.interval].
   Future<void> start() async {
     if (isRunning) return;
-    await _advance();
+    // Started first, so stop() and dispose() also work while a photo loads.
     _timer = Timer.periodic(_config.interval, (_) => _advance());
+    await _advance();
   }
 
   /// Stops automatic advancing. [currentItem] is left as-is so the UI can
@@ -165,13 +182,9 @@ class SlideshowEngine {
   /// Manually advances to the next item, resetting the automatic timer's
   /// countdown when running.
   Future<void> skipToNext() async {
-    final wasRunning = isRunning;
-    if (wasRunning) {
-      _timer?.cancel();
-      _timer = null;
-    }
     await _advance();
-    if (wasRunning) {
+    if (isRunning) {
+      _timer?.cancel();
       _timer = Timer.periodic(_config.interval, (_) => _advance());
     }
   }
@@ -180,6 +193,7 @@ class SlideshowEngine {
   /// the start of the history.
   Future<void> showPrevious() async {
     if (_history.isEmpty) return;
+    _navigation++;
     final wasRunning = isRunning;
     if (wasRunning) {
       _timer?.cancel();
@@ -234,9 +248,22 @@ class SlideshowEngine {
     return first;
   }
 
+  /// Moves on to the next photo. A call while one is still loading does
+  /// nothing: that one is shown as soon as it is ready.
   Future<void> _advance() async {
+    if (_advancing) return;
+    _advancing = true;
+    try {
+      await _advanceOnce(_prepareAttempts);
+    } finally {
+      _advancing = false;
+    }
+  }
+
+  Future<void> _advanceOnce(int attemptsLeft) async {
     final entry = _takeNextEntry();
     final item = await _resolveItem(entry);
+    if (_disposed) return;
     if (item == null) {
       // Resolution failed (e.g. item vanished from its source); try the
       // next candidate rather than getting stuck on a dead entry.
@@ -251,7 +278,18 @@ class SlideshowEngine {
         return;
       }
       _shuffleBag.updateItems(_pool.entries);
-      return _advance();
+      return _advanceOnce(attemptsLeft);
+    }
+
+    final prepare = this.prepare;
+    if (prepare != null && _currentItem != null) {
+      final navigation = _navigation;
+      final ready = await prepare(item);
+      if (_disposed || navigation != _navigation) return;
+      if (!ready) {
+        if (attemptsLeft > 1) return _advanceOnce(attemptsLeft - 1);
+        return;
+      }
     }
 
     DebugTrace.event('slideshow', 'advance ${item.stableId}');
@@ -270,6 +308,7 @@ class SlideshowEngine {
   /// Releases the timer and stream resources. The engine must not be used
   /// after calling this.
   Future<void> dispose() async {
+    _disposed = true;
     stop();
     await _currentItemController.close();
   }

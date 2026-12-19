@@ -804,6 +804,11 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       return;
     }
     if (!mounted || _engine != engine) return;
+    // A full cache takes new photos only here, once a day. With the NAS off the
+    // swap waits: it is tried again at the next tick.
+    final full = !await _cacheBelowLimit(settings);
+    if (full && !await _anySourceReachable()) return;
+    if (!mounted || _engine != engine) return;
     await prefs.setString(_swapDayKey, today);
 
     final size = rotationSwapSize(pool.entries.length,
@@ -834,9 +839,9 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       added++;
     }
     engine.refreshPool(pool);
-    final shortfall = victims.length - added;
-    if (shortfall > 0) {
-      await _requestReplacements(shortfall, settings);
+    final wanted = full ? victims.length : victims.length - added;
+    if (wanted > 0) {
+      await _requestReplacements(wanted, settings, evenWhenFull: full);
     }
     if (mounted) setState(() {});
   }
@@ -844,13 +849,18 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
   /// Requests [count] photos from the index for the download queue, in
   /// replacement order (see `_replacementOrder`). Photos that are cached, in
   /// the rotation, retired or already requested are skipped. Local photos need
-  /// no download: they join the rotation at once. The cache limit still applies.
-  Future<void> _requestReplacements(int count, AppSettings settings) async {
+  /// no download: they join the rotation at once. A full cache gets nothing,
+  /// unless [evenWhenFull] is set: the oldest copies then make room.
+  Future<void> _requestReplacements(
+    int count,
+    AppSettings settings, {
+    bool evenWhenFull = false,
+  }) async {
     final engine = _engine;
     final pool = _pool;
     if (engine == null || pool == null) return;
     final epoch = _cacheEpoch;
-    if (!await _cacheBelowLimit(settings)) return;
+    if (!evenWhenFull && !await _cacheBelowLimit(settings)) return;
     if (!mounted || epoch != _cacheEpoch || _engine != engine) return;
 
     final inPool = {for (final e in pool.entries) e.key};
@@ -889,6 +899,16 @@ class _SlideshowScreenState extends ConsumerState<SlideshowScreen> {
       }
     }
     engine.refreshPool(pool);
+  }
+
+  /// Whether at least one source answers right now.
+  Future<bool> _anySourceReachable() async {
+    for (final source in _sourcesById.values) {
+      if (!_needsDownload(source.type)) return true;
+      final status = await source.testConnection();
+      if (status.valueOrNull?.reachable ?? false) return true;
+    }
+    return false;
   }
 
   /// Whether the small-photo cache is still below `AppSettings.cacheLimitBytes`.

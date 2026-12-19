@@ -117,6 +117,20 @@ class _TierStore {
   Iterable<_CacheEntry> get entriesLruFirst => _entries.values;
 }
 
+/// Free space that always stays on the device: 10 % of its storage, at least
+/// 1 GB (also when the total size is unknown).
+Future<int> defaultGetReserveBytes() async {
+  const floor = 1024 * 1024 * 1024;
+  try {
+    final dir = await getTemporaryDirectory();
+    final total = await _diskSpaceChannel
+        .invokeMethod<int>('getTotalBytes', {'path': dir.path});
+    return total == null || total ~/ 10 < floor ? floor : total ~/ 10;
+  } catch (_) {
+    return floor;
+  }
+}
+
 /// Two-tier (thumbnail + full-image) on-disk image cache with LRU eviction,
 /// a pin-counter ("lease") mechanism that protects currently-displayed/
 /// prefetched images from eviction, and a small "offline reserve" of the

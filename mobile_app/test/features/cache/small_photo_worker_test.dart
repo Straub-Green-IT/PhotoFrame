@@ -67,6 +67,28 @@ class _FixedSettings extends AppSettingsController {
   Future<AppSettings> build() async => const AppSettings();
 }
 
+/// NAS window from 18:00 to 20:00.
+class _WindowSettings extends AppSettingsController {
+  @override
+  Future<AppSettings> build() async => const AppSettings(
+        smallPhotoPreparation: true,
+        nasWindowEnabled: true,
+        nasWindowStartMinutes: 18 * 60,
+        nasWindowEndMinutes: 20 * 60,
+      );
+}
+
+/// Already holds [copies] prepared copies.
+class _FilledCache extends _FakeCache {
+  _FilledCache(this.copies);
+
+  final int copies;
+
+  @override
+  Future<Set<String>> existingFileNames() async =>
+      {for (var i = 0; i < copies; i++) 'copy$i.jpg'};
+}
+
 PhotoItem _item(String id) => PhotoItem(
       id: id,
       sourceId: 'src',
@@ -110,6 +132,39 @@ void main() {
     final status = container.read(smallPhotoWorkerProvider);
     expect(status.total, 2);
     expect(status.done, 2);
+  });
+
+  group('NAS window', () {
+    Future<List<String>> prepare(
+        {required int hour, required int copies}) async {
+      final cache = _FilledCache(copies);
+      final container = ProviderContainer(overrides: [
+        smallPhotoCacheProvider.overrideWithValue(cache),
+        settingsProvider.overrideWith(_WindowSettings.new),
+        nowProvider.overrideWithValue(() => DateTime(2026, 1, 5, hour)),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(settingsProvider.future);
+      final source =
+          MockPhotoSource(id: 'src', folderCount: 1, itemsPerFolder: 0);
+      final worker = container.read(smallPhotoWorkerProvider.notifier);
+      await worker.start([_item('a')], {source.id: source});
+      await worker.prioritize(_item('b'), source);
+      expect(container.read(smallPhotoWorkerProvider).running, isFalse);
+      return cache.calls;
+    }
+
+    test('nothing is loaded outside the window', () async {
+      expect(await prepare(hour: 12, copies: 500), isEmpty);
+    });
+
+    test('photos are loaded inside the window', () async {
+      expect(await prepare(hour: 19, copies: 500), ['a', 'b']);
+    });
+
+    test('a frame without copies is filled at any time', () async {
+      expect(await prepare(hour: 12, copies: 0), ['a', 'b']);
+    });
   });
 
   test('the worker pauses between two items, not only between batches',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../index/photo_index_store.dart';
 
 import '../state/settings_providers.dart';
@@ -14,6 +15,7 @@ class PoolSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsAsync = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Pool/Index')),
@@ -64,9 +66,66 @@ class PoolSettingsScreen extends ConsumerWidget {
               icon: const Icon(Icons.refresh),
               label: const Text('Index jetzt neu aufbauen'),
             ),
+            const Divider(height: 32),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.nasWindowTitle),
+              subtitle: Text(settings.preparationEnabled
+                  ? l10n.nasWindowSubtitle
+                  : l10n.nasWindowNeedsPreparation),
+              value: settings.nasWindowEnabled && settings.preparationEnabled,
+              onChanged: !settings.preparationEnabled
+                  ? null
+                  : (v) => notifier
+                      .updateSettings((s) => s.copyWith(nasWindowEnabled: v)),
+            ),
+            if (settings.nasWindowEnabled && settings.preparationEnabled) ...[
+              _TimeTile(
+                title: l10n.nasWindowFrom,
+                minutes: settings.nasWindowStartMinutes,
+                onPicked: (m) => notifier.updateSettings(
+                    (s) => s.copyWith(nasWindowStartMinutes: m)),
+              ),
+              _TimeTile(
+                title: l10n.nasWindowTo,
+                minutes: settings.nasWindowEndMinutes,
+                onPicked: (m) => notifier
+                    .updateSettings((s) => s.copyWith(nasWindowEndMinutes: m)),
+              ),
+            ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A row that shows a time of day and opens the time picker.
+class _TimeTile extends StatelessWidget {
+  const _TimeTile({
+    required this.title,
+    required this.minutes,
+    required this.onPicked,
+  });
+
+  final String title;
+
+  /// Minutes since midnight.
+  final int minutes;
+  final ValueChanged<int> onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60);
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      trailing: Text(time.format(context)),
+      onTap: () async {
+        final picked =
+            await showTimePicker(context: context, initialTime: time);
+        if (picked != null) onPicked(picked.hour * 60 + picked.minute);
+      },
     );
   }
 }

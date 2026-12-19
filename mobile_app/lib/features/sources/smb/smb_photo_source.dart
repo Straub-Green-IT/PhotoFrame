@@ -21,7 +21,6 @@
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:smb_connect/smb_connect.dart';
 
@@ -103,13 +102,18 @@ class SmbPhotoSource implements PhotoSource {
 
   /// Opens a new authenticated connection for [config]. Injectable so tests
   /// can drive connect timing without a real SMB server.
-  static Future<SmbConnect> _defaultConnector(SmbSourceConfig config) {
-    return SmbConnect.connectAuth(
+  static Future<SmbConnect> _defaultConnector(SmbSourceConfig config) async {
+    final connect = await SmbConnect.connectAuth(
       host: config.host,
       username: config.username,
       password: config.password,
       domain: config.domain,
     );
+    // After 3 s without an answer the library sends the same request again, and
+    // the NAS closes the connection. A large folder that the NAS has to read
+    // from disk takes longer. Our own step timeout (20 s) decides instead.
+    connect.transport.waitResponseTimeout = const Duration(seconds: 30);
+    return connect;
   }
 
   final Future<SmbConnect> Function(SmbSourceConfig config) _connector;
@@ -146,6 +150,9 @@ class SmbPhotoSource implements PhotoSource {
   /// A connection is reused only if it was established less than this long
   /// ago (strictly less than: a connection aged exactly 10 s is replaced).
   static const _connectionMaxAge = Duration(seconds: 10);
+
+  /// Bytes per read request of a download.
+  static const _readBlock = 32 * 1024;
   bool _disposed = false;
   int _unsupportedCount = 0;
 
@@ -352,16 +359,10 @@ class SmbPhotoSource implements PhotoSource {
     CancellationToken? token,
   }) async* {
     _checkNotDisposed();
-    final connectResult = await _ensureConnected(const Duration(seconds: 8));
-    if (connectResult.isErr) {
-      yield Result.err(connectResult.failureOrNull!);
-      return;
-    }
-    final connect = connectResult.valueOrNull!;
     final startRelPath = parent?.path ?? '';
 
     try {
-      yield* _walkFolders(connect, startRelPath, token);
+      yield* _walkFolders(startRelPath, token);
     } on CancelledException {
       rethrow;
     } catch (e) {
@@ -372,38 +373,40 @@ class SmbPhotoSource implements PhotoSource {
   }
 
   /// Lists the direct children of [relPath] with a timeout on each network
-  /// step. On a timeout or error the broken connection is dropped and a
-  /// failure is returned, so the caller always gets a result and never waits
-  /// on a dead socket.
-  Future<Result<List<SmbFile>>> _listChildren(
-    SmbConnect connect,
-    String relPath,
-  ) async {
-    try {
-      final folder =
-          await connect.file(_fullPath(relPath)).timeout(_stepTimeout);
-      final children = await connect.listFiles(folder).timeout(_stepTimeout);
-      _markUsed(connect);
-      return Result.ok(children);
-    } on TimeoutException {
+  /// step. On a timeout or error the broken connection is dropped and the
+  /// folder is read once more on a fresh one. The caller always gets a result
+  /// and never waits on a dead socket.
+  Future<Result<List<SmbFile>>> _listChildren(String relPath) async {
+    Failure? failure;
+    for (var attempt = 0; attempt < 2 && !_disposed; attempt++) {
+      final connectResult = await _ensureConnected(const Duration(seconds: 8));
+      // Not reachable at all: a second attempt would only cost time.
+      if (connectResult.isErr) return Result.err(connectResult.failureOrNull!);
+      final connect = connectResult.valueOrNull!;
+      try {
+        final folder =
+            await connect.file(_fullPath(relPath)).timeout(_stepTimeout);
+        final children = await connect.listFiles(folder).timeout(_stepTimeout);
+        _markUsed(connect);
+        return Result.ok(children);
+      } on TimeoutException {
+        failure = Timeout('SMB-Ordner "$relPath" hat zu lange gedauert');
+      } catch (e) {
+        failure = NetworkError(
+            'SMB-Ordner "$relPath" konnte nicht gelesen werden',
+            cause: e);
+      }
       _dropBrokenConnection(connect);
-      return Result.err(Timeout(
-          'SMB-Ordner "$relPath" hat zu lange gedauert – Verbindung wird neu aufgebaut'));
-    } catch (e) {
-      _dropBrokenConnection(connect);
-      return Result.err(NetworkError(
-          'SMB-Ordner "$relPath" konnte nicht gelesen werden',
-          cause: e));
     }
+    return Result.err(failure ?? NetworkError('SMB source "$id" was disposed'));
   }
 
   Stream<Result<PhotoFolder>> _walkFolders(
-    SmbConnect connect,
     String relPath,
     CancellationToken? token,
   ) async* {
     token?.throwIfCancelled();
-    final listed = await _listChildren(connect, relPath);
+    final listed = await _listChildren(relPath);
     if (listed.isErr) {
       yield Result.err(listed.failureOrNull!);
       return;
@@ -443,15 +446,9 @@ class SmbPhotoSource implements PhotoSource {
   }) async* {
     _checkNotDisposed();
     _unsupportedCount = 0;
-    final connectResult = await _ensureConnected(const Duration(seconds: 8));
-    if (connectResult.isErr) {
-      yield Result.err(connectResult.failureOrNull!);
-      return;
-    }
-    final connect = connectResult.valueOrNull!;
 
     try {
-      yield* _walkImages(connect, folder.path, recursive, token);
+      yield* _walkImages(folder.path, recursive, token);
     } on CancelledException {
       rethrow;
     } catch (e) {
@@ -462,13 +459,12 @@ class SmbPhotoSource implements PhotoSource {
   }
 
   Stream<Result<PhotoItem>> _walkImages(
-    SmbConnect connect,
     String relPath,
     bool recursive,
     CancellationToken? token,
   ) async* {
     token?.throwIfCancelled();
-    final listed = await _listChildren(connect, relPath);
+    final listed = await _listChildren(relPath);
     if (listed.isErr) {
       yield Result.err(listed.failureOrNull!);
       return;
@@ -483,7 +479,7 @@ class SmbPhotoSource implements PhotoSource {
         if (recursive) {
           final childRelPath =
               relPath.isEmpty ? child.name : '$relPath/${child.name}';
-          yield* _walkImages(connect, childRelPath, recursive, token);
+          yield* _walkImages(childRelPath, recursive, token);
         }
         continue;
       }
@@ -597,24 +593,34 @@ class SmbPhotoSource implements PhotoSource {
       await localFile.parent.create(recursive: true);
 
       sink = partFile.openWrite();
-      final stream = await connect.openRead(remoteFile).timeout(_stepTimeout);
+      // Read in large blocks with `open`. `openRead` asks for 4 KB at a time,
+      // which took ten times as long on a real NAS, and it yields one reused
+      // buffer for all of them. Every `read` returns a buffer of its own, which
+      // matters because the sink writes later.
+      final reader = await connect.open(remoteFile).timeout(_stepTimeout);
       var written = 0;
-      await for (final chunk in stream.timeout(_stepTimeout)) {
+      while (written < remoteFile.size) {
         token?.throwIfCancelled();
-        // Copied: smb_connect reuses one buffer for every chunk, and the sink
-        // writes later. Without the copy the next chunk overwrites the data
-        // before it is on disk: right length, garbled photo.
-        sink.add(Uint8List.fromList(chunk));
+        final left = remoteFile.size - written;
+        final block = await reader
+            .read(left < _readBlock ? left : _readBlock)
+            .timeout(_stepTimeout);
+        if (block.isEmpty) break;
+        sink.add(block);
         _markUsed(connect);
-        written += chunk.length;
+        written += block.length;
+      }
+      try {
+        await reader.close().timeout(_stepTimeout);
+      } catch (_) {
+        // The photo is complete; only the handle on the server stays open.
       }
       await sink.flush();
       await sink.close();
       sink = null;
 
       if (written != remoteFile.size) {
-        // Too short: the stream ended early without an error. Too long: after a
-        // failed read smb_connect still emits a full chunk of old data.
+        // The file ended early without an error: treat it as a failed read.
         _dropBrokenConnection(connect);
         await _discardPartial(null, partFile);
         return Result.err(

@@ -412,5 +412,12 @@
   "slideshowSettingsOnThisDay": "Heute vor N Jahren bevorzugen",
   "@slideshowSettingsOnThisDay": {"description": "Schalter in den Diashow-Einstellungen: Bilder von diesem Tag früherer Jahre bevorzugen."},
   "slideshowSettingsOnThisDaySubtitle": "Bevorzugt Bilder von diesem Tag in der Vergangenheit zeigen",
-  "@slideshowSettingsOnThisDaySubtitle": {"description": "Untertitel des Schalters Heute vor N Jahren bevorzugen."}
+  "@slideshowSettingsOnThisDaySubtitle": {"description": "Untertitel des Schalters Heute vor N Jahren bevorzugen."},
+  "hideScreenshotsTitle": "Screenshots ausblenden",
+  "hideScreenshotsSubtitle": "Lässt Fotos aus Ordnern wie „Screenshots“ und Dateien, deren Name mit „Screenshot“ beginnt, weg.",
+  "nasWindowTitle": "NAS nur zu fester Zeit nutzen",
+  "nasWindowSubtitle": "Außerhalb der Zeit zeigt die Diashow nur gespeicherte Fotos. Das NAS kann dann aus sein. Neue Fotos und Ordner werden im Zeitfenster geladen.",
+  "nasWindowNeedsPreparation": "Dafür muss die Vorbereitung in den Diashow-Einstellungen an sein.",
+  "nasWindowFrom": "Ab",
+  "nasWindowTo": "Bis"
 }

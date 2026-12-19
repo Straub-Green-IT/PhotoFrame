@@ -694,4 +694,28 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get slideshowSettingsOnThisDaySubtitle =>
       'Bevorzugt Bilder von diesem Tag in der Vergangenheit zeigen';
+
+  @override
+  String get hideScreenshotsTitle => 'Screenshots ausblenden';
+
+  @override
+  String get hideScreenshotsSubtitle =>
+      'Lässt Fotos aus Ordnern wie „Screenshots“ und Dateien, deren Name mit „Screenshot“ beginnt, weg.';
+
+  @override
+  String get nasWindowTitle => 'NAS nur zu fester Zeit nutzen';
+
+  @override
+  String get nasWindowSubtitle =>
+      'Außerhalb der Zeit zeigt die Diashow nur gespeicherte Fotos. Das NAS kann dann aus sein. Neue Fotos und Ordner werden im Zeitfenster geladen.';
+
+  @override
+  String get nasWindowNeedsPreparation =>
+      'Dafür muss die Vorbereitung in den Diashow-Einstellungen an sein.';
+
+  @override
+  String get nasWindowFrom => 'Ab';
+
+  @override
+  String get nasWindowTo => 'Bis';
 }

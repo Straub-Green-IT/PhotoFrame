@@ -688,4 +688,28 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get slideshowSettingsOnThisDaySubtitle =>
       'Prefers showing photos from this day in the past';
+
+  @override
+  String get hideScreenshotsTitle => 'Hide screenshots';
+
+  @override
+  String get hideScreenshotsSubtitle =>
+      'Leaves out photos from folders such as \"Screenshots\" and files whose name starts with \"Screenshot\".';
+
+  @override
+  String get nasWindowTitle => 'Use the NAS at a fixed time only';
+
+  @override
+  String get nasWindowSubtitle =>
+      'Outside this time the slideshow shows stored photos only, so the NAS can be off. New photos and folders are loaded within the window.';
+
+  @override
+  String get nasWindowNeedsPreparation =>
+      'This needs preparation to be on in the slideshow settings.';
+
+  @override
+  String get nasWindowFrom => 'From';
+
+  @override
+  String get nasWindowTo => 'To';
 }

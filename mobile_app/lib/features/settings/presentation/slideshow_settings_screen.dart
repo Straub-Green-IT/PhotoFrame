@@ -252,6 +252,14 @@ class SlideshowSettingsScreen extends ConsumerWidget {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              title: Text(l10n.hideScreenshotsTitle),
+              subtitle: Text(l10n.hideScreenshotsSubtitle),
+              value: settings.hideScreenshots,
+              onChanged: (v) => notifier
+                  .updateSettings((s) => s.copyWith(hideScreenshots: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: Text(l10n.slideshowSettingsOnThisDay),
               subtitle: Text(l10n.slideshowSettingsOnThisDaySubtitle),
               value: settings.preferOnThisDayEnabled,

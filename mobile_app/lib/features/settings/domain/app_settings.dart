@@ -68,6 +68,10 @@ class AppSettings {
     this.rotationRenewalDays = 7,
     // Favorites / date filter (P2)
     this.favoritesOnlyMode = false,
+    this.hideScreenshots = true,
+    this.nasWindowEnabled = false,
+    this.nasWindowStartMinutes = 18 * 60,
+    this.nasWindowEndMinutes = 20 * 60,
     this.disabledSourceIds = const [],
     this.textScale = 1.0,
     this.highContrast = false,
@@ -192,6 +196,16 @@ class AppSettings {
   /// top of - not a replacement for - the default "all configured sources"
   /// behaviour.
   final bool favoritesOnlyMode;
+
+  /// Leaves out screenshots (see `isScreenshot` in `nas_window.dart`).
+  final bool hideScreenshots;
+
+  /// When on, network sources are only used between [nasWindowStartMinutes]
+  /// and [nasWindowEndMinutes] (minutes since midnight), so a NAS can be off
+  /// the rest of the day. See `nasAllowedAt`.
+  final bool nasWindowEnabled;
+  final int nasWindowStartMinutes;
+  final int nasWindowEndMinutes;
 
   /// Ids of sources the user switched off: they stay configured but are
   /// skipped by the slideshow.
@@ -333,6 +347,10 @@ class AppSettings {
     int? rotationSwapPercent,
     int? rotationRenewalDays,
     bool? favoritesOnlyMode,
+    bool? hideScreenshots,
+    bool? nasWindowEnabled,
+    int? nasWindowStartMinutes,
+    int? nasWindowEndMinutes,
     List<String>? disabledSourceIds,
     double? textScale,
     bool? highContrast,
@@ -388,6 +406,11 @@ class AppSettings {
       rotationSwapPercent: rotationSwapPercent ?? this.rotationSwapPercent,
       rotationRenewalDays: rotationRenewalDays ?? this.rotationRenewalDays,
       favoritesOnlyMode: favoritesOnlyMode ?? this.favoritesOnlyMode,
+      hideScreenshots: hideScreenshots ?? this.hideScreenshots,
+      nasWindowEnabled: nasWindowEnabled ?? this.nasWindowEnabled,
+      nasWindowStartMinutes:
+          nasWindowStartMinutes ?? this.nasWindowStartMinutes,
+      nasWindowEndMinutes: nasWindowEndMinutes ?? this.nasWindowEndMinutes,
       disabledSourceIds: disabledSourceIds ?? this.disabledSourceIds,
       textScale: textScale ?? this.textScale,
       highContrast: highContrast ?? this.highContrast,
@@ -446,6 +469,10 @@ class AppSettings {
         'rotationSwapPercent': rotationSwapPercent,
         'rotationRenewalDays': rotationRenewalDays,
         'favoritesOnlyMode': favoritesOnlyMode,
+        'hideScreenshots': hideScreenshots,
+        'nasWindowEnabled': nasWindowEnabled,
+        'nasWindowStartMinutes': nasWindowStartMinutes,
+        'nasWindowEndMinutes': nasWindowEndMinutes,
         'disabledSourceIds': disabledSourceIds,
         'textScale': textScale,
         'highContrast': highContrast,
@@ -512,6 +539,10 @@ class AppSettings {
       rotationSwapPercent: json['rotationSwapPercent'] as int? ?? 5,
       rotationRenewalDays: json['rotationRenewalDays'] as int? ?? 7,
       favoritesOnlyMode: json['favoritesOnlyMode'] as bool? ?? false,
+      hideScreenshots: json['hideScreenshots'] as bool? ?? true,
+      nasWindowEnabled: json['nasWindowEnabled'] as bool? ?? false,
+      nasWindowStartMinutes: json['nasWindowStartMinutes'] as int? ?? 18 * 60,
+      nasWindowEndMinutes: json['nasWindowEndMinutes'] as int? ?? 20 * 60,
       textScale: (json['textScale'] as num?)?.toDouble() ?? 1.0,
       highContrast: json['highContrast'] as bool? ?? false,
       disabledSourceIds:

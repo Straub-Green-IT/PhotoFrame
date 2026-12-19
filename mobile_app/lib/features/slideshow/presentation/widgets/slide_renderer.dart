@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/errors/failure.dart';
+import '../../../../core/observability/error_reporter.dart';
 import '../../../../core/utils/debug_trace.dart';
 import '../../../../core/utils/result.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -106,6 +107,14 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
       if (file == null && stillShown) {
         final message = outcome.result.failureOrNull?.message;
         _fetchError = message;
+        if (!outcome.notPreparedYet) {
+          reportPhotoProblem('photo_unavailable', {
+            'source': widget.source.type.name,
+            'failure': outcome.result.failureOrNull?.runtimeType.toString(),
+            'message': message,
+            'size': requested.size,
+          });
+        }
         widget.onUnavailable?.call(outcome.notPreparedYet
             ? SlideUnavailableReason.notPreparedYet
             : SlideUnavailableReason.unreadable);
@@ -178,6 +187,11 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
       downloadIsOriginal: widget.source.type != SourceType.immich,
     );
     if (!complete) {
+      reportPhotoProblem('raw_incomplete', {
+        'source': widget.source.type.name,
+        'bytes': await file.length().catchError((_) => -1),
+        'expected': widget.item.size,
+      });
       await cache.deleteIfTemp(file);
       return (
         result: Result<File>.err(
@@ -218,7 +232,10 @@ class _SlideRendererState extends ConsumerState<SlideRenderer> {
                 ImageFiltered(
                   imageFilter: ui.ImageFilter.blur(sigmaX: 30, sigmaY: 30),
                   child: _PhotoImage(
-                      item: widget.item, file: file, fit: BoxFit.cover),
+                      item: widget.item,
+                      file: file,
+                      fit: BoxFit.cover,
+                      backdrop: true),
                 ),
                 // The foreground fills the whole screen; BoxFit.contain scales
                 // the photo to the largest size that fits and keeps its aspect
@@ -245,7 +262,11 @@ class _PhotoImage extends StatelessWidget {
     required this.file,
     required this.fit,
     this.error,
+    this.backdrop = false,
   });
+
+  /// The blurred background: decoded very small, the blur hides the detail.
+  final bool backdrop;
 
   final String? error;
 
@@ -268,7 +289,8 @@ class _PhotoImage extends StatelessWidget {
     final shown = file!;
     // Most sources do not report the photo size, so both sides are limited to
     // the screen's long side.
-    final side = (screen.longestSide * devicePixelRatio).round();
+    final side =
+        (screen.longestSide * devicePixelRatio / (backdrop ? 8 : 1)).round();
     DebugTrace.event(
       'slide',
       'image.file ${DebugTrace.baseName(shown.path)} '
@@ -282,7 +304,17 @@ class _PhotoImage extends StatelessWidget {
         policy: ResizeImagePolicy.fit,
       ),
       fit: fit,
+      // Already decoded at screen size, so mipmaps (the default quality makes
+      // the GPU build them) only cost memory. glGenerateMipmap crashed the
+      // driver of the MediaTek tablet.
+      filterQuality: FilterQuality.low,
       errorBuilder: (context, err, stackTrace) {
+        reportPhotoProblem('decode_failed', {
+          'error': err.runtimeType.toString(),
+          'bytes': shown.existsSync() ? shown.lengthSync() : -1,
+          'decode': side,
+          'backdrop': backdrop,
+        });
         DebugTrace.event(
           'slide',
           'errorBuilder ${DebugTrace.baseName(shown.path)} '

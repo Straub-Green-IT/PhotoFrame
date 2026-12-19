@@ -457,3 +457,53 @@ void captureUncaughtError(Object error, StackTrace? stackTrace) {
   if (!_errorReportingEnabled) return;
   unawaited(Sentry.captureException(error, stackTrace: stackTrace));
 }
+
+// --- Photo problems ---------------------------------------------------------
+
+/// Per kind of problem: when it was last sent, and how many were held back.
+final Map<String, DateTime> _lastPhotoProblem = {};
+final Map<String, int> _heldBackPhotoProblems = {};
+
+/// A frame that runs for days must not send one report per slide.
+const Duration _photoProblemInterval = Duration(minutes: 30);
+
+/// Reports a photo that was not shown, or not shown completely: a failed
+/// download, a damaged copy, a decode error. Without it such problems are only
+/// visible on the device.
+///
+/// One report per [kind] every 30 minutes (the held back ones are counted in
+/// `suppressed`). All reports of a kind form one issue. [details] must hold no
+/// file names or hosts: they pass [redactSentryEvent] like every event, but
+/// short values are the rule. Returns whether a report was sent.
+///
+/// Does nothing while error reporting is switched off.
+bool reportPhotoProblem(
+  String kind,
+  Map<String, Object?> details, {
+  DateTime? now,
+}) {
+  if (!_errorReportingEnabled) return false;
+  final at = now ?? DateTime.now();
+  final last = _lastPhotoProblem[kind];
+  if (last != null && at.difference(last) < _photoProblemInterval) {
+    _heldBackPhotoProblems[kind] = (_heldBackPhotoProblems[kind] ?? 0) + 1;
+    return false;
+  }
+  _lastPhotoProblem[kind] = at;
+  final suppressed = _heldBackPhotoProblems.remove(kind) ?? 0;
+  unawaited(Sentry.captureMessage(
+    'Photo problem: $kind',
+    level: SentryLevel.warning,
+    withScope: (scope) {
+      scope
+        ..fingerprint = ['photo-problem', kind]
+        ..setTag('photo.problem', kind)
+        ..setContexts('photo', <String, Object?>{
+          for (final e in details.entries)
+            if (e.value != null) e.key: e.value,
+          'suppressed': suppressed,
+        });
+    },
+  ));
+  return true;
+}
